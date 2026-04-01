@@ -1,0 +1,80 @@
+{
+    "name": "AROS GestureEngine",
+    "version": "1.0.0",
+    "description": "High-level hand tracking and gesture detection engine for AR interfaces.",
+    "capabilities": {
+        "tracking": {
+            "maxHands": 2,
+            "engine": "MediaPipe Tasks Vision",
+            "parity": "Automatic Left/Right physical mapping"
+        },
+        "gestures": [
+            {
+                "id": "pinch",
+                "trigger": "Distance between Thumb Tip and Index Tip < 0.04",
+                "returns": "isPinching (boolean), pinchDistance (float)"
+            },
+            {
+                "id": "rotation",
+                "trigger": "2D Vector from Wrist to Middle MCP",
+                "returns": "rotation (degrees, 0-360)"
+            },
+            {
+                "id": "index_touch",
+                "trigger": "Distance between both Index Tips < 0.04",
+                "returns": "bothIndexesTouching (boolean)"
+            },
+            {
+                "id": "thumb_down",
+                "trigger": "Distance between Thumb Tip and Pinky MCP < 0.08",
+                "returns": "isThumbDown (boolean)"
+            }
+        ],
+        "state": {
+            "structure": {
+                "hands": [
+                    {
+                        "exists": "boolean",
+                        "isPinching": "boolean",
+                        "isThumbDown": "boolean",
+                        "pinchDistance": "float",
+                        "rotation": "float (degrees)",
+                        "position": "{x, y, z} in pixels",
+                        "handedness": "string ('Left'|'Right')",
+                        "isPhysicalLeft": "boolean"
+                    }
+                ],
+                "global": {
+                    "bothIndexesTouching": "boolean",
+                    "indexTouchDistance": "float"
+                }
+            }
+        },
+        "interaction": {
+            "active_zone_check": "isHandInVolume(handIndex, volume)",
+            "distance_between_hands": "getDistanceBetweenHands()",
+            "elements_at_hand": "getElementsAtHand(handIndex)",
+            "angle_between_points": "getAngleBetweenPoints(p1, p2)"
+        },
+        "integration": {
+            "setup": [
+                "Include <script src='GestureEngine.js'></script> in your HTML.",
+                "Instantiate: window.gestureEngine = new GestureEngine();",
+                "Initialize: await window.gestureEngine.init(); (Loads MediaPipe from CDN)",
+                "Update listener: window.gestureEngine.onUpdate((state) => { ... });"
+            ],
+            "options": {
+                "videoElement": "DOM <video> element to use as input (fallback to internal webcam if missing)",
+                "canvasElement": "DOM <canvas> overlay element for rendering landmarks",
+                "enableVideoPreview": "boolean: true auto-adds .input_video + .output_canvas to DOM and shows camera feed overlay",
+                "width": "Preferred input video width",
+                "height": "Preferred input video height"
+            },
+            "requirements": {
+                "internet": "Required for dynamic MediaPipe CDN loading",
+                "camera": "User permission required for webcam access",
+                "context": "Must be run in a secure context (HTTPS/localhost)"
+            }
+        }
+    }
+}
