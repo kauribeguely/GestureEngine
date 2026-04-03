@@ -20,6 +20,11 @@
                 "returns": "rotation (degrees, 0-360)"
             },
             {
+                "id": "rotation_thumb_index",
+                "trigger": "2D Vector from Thumb Tip to Index Tip",
+                "returns": "rotationThumbIndex (degrees, 0-360)"
+            },
+            {
                 "id": "index_touch",
                 "trigger": "Distance between both Index Tips < 0.04",
                 "returns": "bothIndexesTouching (boolean)"
@@ -30,6 +35,47 @@
                 "returns": "isThumbDown (boolean)"
             }
         ],
+        "gesture_detection": {
+            "type": "Saved-gesture matching (optional add-on)",
+            "enabled_by": "If GestureDetector.js is loaded, GestureEngine auto-loads 'gestures.json' by default; pass a string to override or null/false to disable",
+            "requires": {
+                "script": "GestureDetector.js must be loaded before GestureEngine creates the detector",
+                "gesture_json": "A fetch-accessible JSON file (typically gestures.json) served from the same origin/path as your app"
+            },
+            "engine_methods": {
+                "getDetectedGesture(handIndex)": "Returns highest match or null (0=left, 1=right)",
+                "getDetectedGestures(handIndex)": "Returns top 5 matches (array, possibly empty)"
+            },
+            "detector_methods": {
+                "init()": "Loads gestures from JSON (called automatically by GestureEngine.init when enabled)",
+                "updateDetectionForState(liveState)": "Updates per-frame match lists for both hands (called automatically by GestureEngine)",
+                "getDetectedSavedGesture(landmarks)": "Returns highest match or null for a single hand landmarks array",
+                "getMatchesForLandmarks(landmarks)": "Returns top 5 matches for a single hand landmarks array",
+                "getGestureCount()": "Number of loaded gestures",
+                "getGestureNames()": "Array of loaded gesture names",
+                "getDebugHtml()": "HTML fragment used by GestureEngine debug panel"
+            },
+            "match_object": {
+                "id": "number|string (copied from saved gesture)",
+                "name": "string",
+                "similarity": "float (0-100, higher is better; rounded to 2 decimals)"
+            },
+            "gesture_json_format": {
+                "root": "Array of gestures",
+                "gesture": {
+                    "id": "number|string",
+                    "name": "string",
+                    "handedness": "string ('Left'|'Right' or other label)",
+                    "timestamp": "ISO string (optional)",
+                    "landmarks": "Array[21] of {x,y,z} (numbers; typically rounded to 3 decimals)"
+                }
+            },
+            "notes": {
+                "per_hand": "Matches are tracked independently for left and right hands",
+                "top_k": 5,
+                "thresholding": "Apply similarity thresholds in your application logic (e.g. 60/70/80%)"
+            }
+        },
         "state": {
             "structure": {
                 "hands": [
@@ -37,11 +83,16 @@
                         "exists": "boolean",
                         "isPinching": "boolean",
                         "isThumbDown": "boolean",
+                        "thumbDownDist": "float",
+                        "isDoublePinch": "boolean",
+                        "lastPinchTime": "number (ms timestamp)",
                         "pinchDistance": "float",
                         "rotation": "float (degrees)",
+                        "rotationThumbIndex": "float (degrees)",
                         "position": "{x, y, z} in pixels",
                         "handedness": "string ('Left'|'Right')",
-                        "isPhysicalLeft": "boolean"
+                        "isPhysicalLeft": "boolean",
+                        "landmarks": "Array[21] of {x,y,z} (MediaPipe landmark objects) or null"
                     }
                 ],
                 "global": {
@@ -59,21 +110,25 @@
         "integration": {
             "setup": [
                 "Include <script src='GestureEngine.js'></script> in your HTML.",
-                "Instantiate: window.gestureEngine = new GestureEngine();",
-                "Initialize: await window.gestureEngine.init(); (Loads MediaPipe from CDN)",
+                "Optional (saved gesture detection): include <script src='GestureDetector.js'></script> (GestureEngine will auto-load gestures.json by default)",
+                "Instantiate: window.gestureEngine = new GestureEngine(/* gestureJsonPath? */);",
+                "Initialize: await window.gestureEngine.init(); (Loads MediaPipe from CDN; initializes GestureDetector if enabled)",
                 "Update listener: window.gestureEngine.onUpdate((state) => { ... });"
             ],
             "options": {
+                "gestureJsonPath": "Constructor arg (string|undefined|null|false). Omitted/undefined loads 'gestures.json' (if GestureDetector.js is loaded); string overrides; null/false disables",
                 "videoElement": "DOM <video> element to use as input (fallback to internal webcam if missing)",
                 "canvasElement": "DOM <canvas> overlay element for rendering landmarks",
                 "enableVideoPreview": "boolean: true auto-adds .input_video + .output_canvas to DOM and shows camera feed overlay",
                 "width": "Preferred input video width",
-                "height": "Preferred input video height"
+                "height": "Preferred input video height",
+                "debug": "boolean: true draws hand landmarks (dots) + connections (lines) and shows a debug panel including gesture detection matches (if enabled)"
             },
             "requirements": {
                 "internet": "Required for dynamic MediaPipe CDN loading",
                 "camera": "User permission required for webcam access",
-                "context": "Must be run in a secure context (HTTPS/localhost)"
+                "context": "Must be run in a secure context (HTTPS/localhost)",
+                "gesture_json": "If using saved gesture detection, the gestures JSON must be fetch-accessible (not blocked by file:// or CORS)"
             }
         }
     }

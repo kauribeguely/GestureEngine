@@ -10,13 +10,13 @@
  * - Per-hand parity (Left/Right) mapping.
  * 
  * Usage:
- * const engine = new GestureEngine();
+ * const engine = new GestureEngine(); // auto-enables saved-gesture detection if GestureDetector.js is loaded
  * await engine.init();
  * engine.onUpdate((state) => { ... });
  */
 
 class GestureEngine {
-    constructor() {
+    constructor(gestureJsonPath = undefined) {
         this.handLandmarker = null;
         this.video = null;
         this.lastVideoTime = -1;
@@ -31,11 +31,27 @@ class GestureEngine {
         this.isDebug = false;
         this.debugPanel = null;
 
+        // Optional gesture detector
+        // - Default behavior: if GestureDetector.js is loaded, auto-load 'gestures.json'
+        // - Override path: new GestureEngine('my_gestures.json')
+        // - Disable: new GestureEngine(null) or new GestureEngine(false)
+        const DetectorCtor = (typeof globalThis !== 'undefined') ? globalThis.GestureDetector : undefined;
+        const detectorAvailable = typeof DetectorCtor === 'function';
+        const gestureDetectionDisabled = (gestureJsonPath === null || gestureJsonPath === false);
+        const gestureJsonPathResolved =
+            (typeof gestureJsonPath === 'string' && gestureJsonPath.trim().length > 0)
+                ? gestureJsonPath.trim()
+                : 'gestures.json';
+
+        this.gestureDetector = (!gestureDetectionDisabled && detectorAvailable)
+            ? new DetectorCtor(gestureJsonPathResolved)
+            : null;
+
         // Persistent Live State
         this.liveState = {
             hands: [
-                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null },
-                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null }
+                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, rotationThumbIndex: 0, position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null },
+                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, rotationThumbIndex: 0, position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null }
             ],
             global: {
                 bothIndexesTouching: false,
@@ -43,13 +59,29 @@ class GestureEngine {
             }
         };
 
+        this.debugColors = {
+            cyan: '#00FFFF',
+            orange: '#FFA500',
+            magenta: '#FF00FF'
+        };
+
         this.config = {
-            clickThreshold: 0.06,
-            touchThreshold: 0.06,
-            thumbTouchThreshold: 0.12,
+            clickThreshold: 0.45,
+            touchThreshold: 0.45,
+            thumbTouchThreshold: 0.8,
             width: 1280,
             height: 720
         };
+
+        // Calibrated values storage
+        this.calibratedValues = {
+            clickThreshold: null,
+            touchThreshold: null,
+            thumbTouchThreshold: null
+        };
+
+        // Collected measurements for analysis
+        this.collectedMeasurements = [];
     }
 
     /**
@@ -57,6 +89,14 @@ class GestureEngine {
      */
     async init({ videoElement = null, canvasElement = null, width = null, height = null, enableVideoPreview = true, debug = false } = {}) {
         try {
+            // Store instance reference for debug UI buttons
+            window.gestureEngineInstance = this;
+            
+            // Initialize gesture detector if configured
+            if (this.gestureDetector) {
+                await this.gestureDetector.init();
+            }
+            
             this.isDebug = debug;
             if (this.isDebug) this._initDebugUI();
             if (width) this.config.width = width;
@@ -78,7 +118,7 @@ class GestureEngine {
                 this.videoElement.style.width = '320px';
                 this.videoElement.style.height = '240px';
                 // this.videoElement.style.zIndex = '1000';
-                this.videoElement.style.border = '2px solid #0f0';
+                this.videoElement.style.border = `2px solid ${this.debugColors.cyan}`;
                 this.videoElement.style.display = 'none';
                 this.videoElement.style.transform = 'scale(-1, 1)';
 
@@ -202,13 +242,13 @@ class GestureEngine {
         this.debugPanel.style.top = '10px';
         this.debugPanel.style.right = '10px';
         this.debugPanel.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
-        this.debugPanel.style.color = '#00FF00';
+        this.debugPanel.style.color = this.debugColors.cyan;
         this.debugPanel.style.padding = '15px';
         this.debugPanel.style.fontFamily = 'monospace';
         this.debugPanel.style.fontSize = '14px';
         this.debugPanel.style.borderRadius = '8px';
         this.debugPanel.style.zIndex = '9999';
-        this.debugPanel.style.pointerEvents = 'none'; // Lets you click through it
+        // this.debugPanel.style.pointerEvents = 'none'; // Lets you click through it
         document.body.appendChild(this.debugPanel);
     }
 
@@ -216,22 +256,140 @@ class GestureEngine {
         if (!this.isDebug || !this.debugPanel) return;
         
         let html = '<h3 style="margin:0 0 10px 0; color:white;">Engine Debug</h3>';
+        html += `<div style="color:#aaa; font-size:12px; margin-bottom:8px;">`;
+        html += `clickThreshold: <span style="color:${this.debugColors.magenta};">${this.config.clickThreshold}</span> | `;
+        html += `touchThreshold: <span style="color:${this.debugColors.magenta};">${this.config.touchThreshold}</span> | `;
+        html += `thumbTouchThreshold: <span style="color:${this.debugColors.magenta};">${this.config.thumbTouchThreshold}</span>`;
+        html += `</div>`;
         
         this.liveState.hands.forEach((hand, index) => {
+            html += `<div style="margin-bottom:10px; padding:8px; border:1px solid rgba(255,255,255,0.15); border-radius:6px;">`;
+            html += `<b>Hand ${index}</b> `;
+            html += `<span style="color:#888;">(${hand.handedness}${typeof hand.isPhysicalLeft === 'boolean' ? `, physicalLeft=${hand.isPhysicalLeft}` : ''})</span><br>`;
+
             if (hand.exists) {
-                html += `<b>Hand ${index} (${hand.handedness})</b><br>`;
-                html += `isThumbDown: <span style="color:${hand.isThumbDown ? '#0f0' : '#f00'}">${hand.isThumbDown}</span><br>`;
-                // Outputting thumbDownDist so you can calibrate your config threshold!
-                html += `thumbDownDist: ${hand.thumbDownDist.toFixed(4)}<br>`;
-                html += `pinchDist: ${hand.pinchDistance.toFixed(4)}<br><br>`;
+                html += `position: <span style="color:${this.debugColors.magenta};">${hand.position.x.toFixed(0)}, ${hand.position.y.toFixed(0)}</span> | z: <span style="color:${this.debugColors.magenta};">${(hand.position.z ?? 0).toFixed(3)}</span><br>`;
+                html += `rotation(wrist->middleMCP): <span style="color:${this.debugColors.magenta};">${hand.rotation.toFixed(1)} deg</span> | `;
+                html += `rotation(thumbTip->indexTip): <span style="color:${this.debugColors.magenta};">${(hand.rotationThumbIndex ?? 0).toFixed(1)} deg</span><br>`;
+
+                html += `isPinching: <span style="color:${hand.isPinching ? this.debugColors.cyan : this.debugColors.orange}">${hand.isPinching}</span> | `;
+                html += `isDoublePinch: <span style="color:${hand.isDoublePinch ? this.debugColors.cyan : this.debugColors.orange}">${hand.isDoublePinch}</span> | `;
+                html += `isThumbDown: <span style="color:${hand.isThumbDown ? this.debugColors.cyan : this.debugColors.orange}">${hand.isThumbDown}</span><br>`;
+                
+                // Store raw distances for display (calculate them again for display purposes)
+                const landmarks = hand.landmarks;
+                if (landmarks && landmarks.length >= 21) {
+                    // Calculate hand size
+                    const wristToThumbBase = Math.hypot(
+                        landmarks[0].x - landmarks[1].x,
+                        landmarks[0].y - landmarks[1].y,
+                        (landmarks[0].z || 0) - (landmarks[1].z || 0)
+                    );
+                    const wristToPinkyBase = Math.hypot(
+                        landmarks[0].x - landmarks[17].x,
+                        landmarks[0].y - landmarks[17].y,
+                        (landmarks[0].z || 0) - (landmarks[17].z || 0)
+                    );
+                    const thumbMCPToDIP = Math.hypot(
+                        landmarks[2].x - landmarks[3].x,
+                        landmarks[2].y - landmarks[3].y,
+                        (landmarks[2].z || 0) - (landmarks[3].z || 0)
+                    );
+                    const handSize = (wristToThumbBase + wristToPinkyBase + thumbMCPToDIP) / 3;
+                    
+                    // Raw pinch distance
+                    const thumbTip = landmarks[4];
+                    const indexTip = landmarks[8];
+                    const rawPinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y, (thumbTip.z || 0) - (indexTip.z || 0));
+                    
+                    // Raw thumb down distance
+                    const thumbTip4 = landmarks[4];
+                    const indexMCP5 = landmarks[5];
+                    const rawThumbDownDist = Math.hypot(thumbTip4.x - indexMCP5.x, thumbTip4.y - indexMCP5.y, (thumbTip4.z || 0) - (indexMCP5.z || 0));
+                    
+                    html += `pinchDist: <span style="color:${this.debugColors.magenta};">${hand.pinchDistance.toFixed(4)}</span> (raw: ${rawPinchDist.toFixed(4)})<br>`;
+                    html += `thumbDownDist: <span style="color:${this.debugColors.magenta};">${hand.thumbDownDist.toFixed(4)}</span> (raw: ${rawThumbDownDist.toFixed(4)})<br>`;
+                    
+                    html += `handSize: ${handSize.toFixed(4)} | landmarks: ${landmarks.length}<br>`;
+                    html += `lastPinchTime: <span style="color:#888;">${hand.lastPinchTime || 0}</span><br>`;
+                } else {
+                    html += `<span style="color:#888;">landmarks: none</span><br>`;
+                }
+            } else {
+                html += `<i style="color:#888;">No hand detected</i><br>`;
             }
+
+            html += `</div>`;
         });
+        
+        // Show dual-hand index touch distance
+        if (this.liveState.hands[0].exists && this.liveState.hands[1].exists) {
+            html += `<b>Dual Hand</b><br>`;
+            html += `bothIndexesTouching: <span style="color:${this.liveState.global.bothIndexesTouching ? this.debugColors.cyan : this.debugColors.orange}">${this.liveState.global.bothIndexesTouching}</span><br>`;
+            
+            // Raw index distance
+            const index1 = this.liveState.hands[0].landmarks[8];
+            const index2 = this.liveState.hands[1].landmarks[8];
+            const rawIndexDist = Math.hypot(index1.x - index2.x, index1.y - index2.y, (index1.z || 0) - (index2.z || 0));
+            
+            html += `indexTouchDistance: <span style="color:${this.debugColors.magenta};">${this.liveState.global.indexTouchDistance.toFixed(4)}</span> (raw: ${rawIndexDist.toFixed(4)})<br>`;
+            const handDistPx = this.getDistanceBetweenHands();
+            if (typeof handDistPx === 'number') {
+                html += `distanceBetweenHands(px): <span style="color:${this.debugColors.magenta};">${handDistPx.toFixed(0)}</span><br>`;
+            }
+        }
+        
+        // Add gesture detector debug info if available
+        if (this.gestureDetector) {
+            html += `<div style="background:rgba(50,0,50,0.25); padding:10px; margin-top:10px; border-radius:4px; border:1px solid ${this.debugColors.magenta};">`;
+            html += this.gestureDetector.getDebugHtml();
+            html += `</div>`;
+        }
         
         if (!this.liveState.hands[0].exists && !this.liveState.hands[1].exists) {
             html += "<i>No hands detected</i>";
         }
         
         this.debugPanel.innerHTML = html;
+    }
+
+    printMeasurement(label, normalized, raw) {
+        const entry = `${label}: ${normalized.toFixed(4)} (raw: ${raw.toFixed(4)})`;
+        this.collectedMeasurements.push(entry);
+        console.log(`Added: ${entry}`);
+    }
+
+    copyColl() {
+        const text = this.collectedMeasurements.join('\n');
+        navigator.clipboard.writeText(text).then(() => {
+            console.log('Measurements copied to clipboard');
+        }).catch(err => {
+            console.error('Failed to copy:', err);
+        });
+    }
+
+    /**
+     * Get the top detected gesture for a hand
+     * @param {number} handIndex - 0 for left, 1 for right
+     * @returns {Object|null} Top match { name, similarity } or null
+     */
+    getDetectedGesture(handIndex) {
+        if (!this.gestureDetector) return null;
+        if (handIndex === 0) return this.gestureDetector.lastDetectionResults.lastLeftMatch;
+        if (handIndex === 1) return this.gestureDetector.lastDetectionResults.lastRightMatch;
+        return null;
+    }
+
+    /**
+     * Get all detected gestures for a hand
+     * @param {number} handIndex - 0 for left, 1 for right
+     * @returns {Array} Array of matches [{ name, similarity }, ...]
+     */
+    getDetectedGestures(handIndex) {
+        if (!this.gestureDetector) return [];
+        if (handIndex === 0) return this.gestureDetector.lastDetectionResults.leftHand;
+        if (handIndex === 1) return this.gestureDetector.lastDetectionResults.rightHand;
+        return [];
     }
 
     _loop() {
@@ -269,6 +427,26 @@ class GestureEngine {
                 state.handedness = handedness;
                 state.landmarks = landmarks;
 
+                // Calculate hand size for normalized detection (independent of camera distance)
+                // Average of wrist-to-thumb-base and wrist-to-pinky-base and thumb-MCP-to-thumb-DIP distances
+                const wristToThumbBase = Math.hypot(
+                    landmarks[0].x - landmarks[1].x,
+                    landmarks[0].y - landmarks[1].y,
+                    (landmarks[0].z || 0) - (landmarks[1].z || 0)
+                );
+                const wristToPinkyBase = Math.hypot(
+                    landmarks[0].x - landmarks[17].x,
+                    landmarks[0].y - landmarks[17].y,
+                    (landmarks[0].z || 0) - (landmarks[17].z || 0)
+                );
+                // Thumb MCP (2) to Thumb DIP (3) - helps offset y-rotation fluctuations
+                const thumbMCPToDIP = Math.hypot(
+                    landmarks[2].x - landmarks[3].x,
+                    landmarks[2].y - landmarks[3].y,
+                    (landmarks[2].z || 0) - (landmarks[3].z || 0)
+                );
+                const handSize = (wristToThumbBase + wristToPinkyBase + thumbMCPToDIP) / 3;
+
                 // Position (Midpoint of Thumb Tip and Index Tip for accurate interaction)
                 const thumbTip = landmarks[4];
                 const indexTip = landmarks[8];
@@ -278,11 +456,12 @@ class GestureEngine {
                     z: (thumbTip.z + indexTip.z) / 2
                 };
 
-                // Pinch detection (Thumb 4 -> Index 8)
-                const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
-                state.pinchDistance = pinchDist;
+                // Pinch detection (Thumb 4 -> Index 8) - normalized by hand size
+                const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y, (thumbTip.z || 0) - (indexTip.z || 0));
+                const normalizedPinchDist = handSize > 0 ? pinchDist / handSize : pinchDist;
+                state.pinchDistance = normalizedPinchDist;
 
-                const isPinchingNow = pinchDist < this.config.clickThreshold;
+                const isPinchingNow = normalizedPinchDist < this.config.clickThreshold;
                 if (isPinchingNow && !state.isPinching) {
                     const now = Date.now();
                     state.isDoublePinch = (now - state.lastPinchTime < 400);
@@ -292,16 +471,15 @@ class GestureEngine {
                 }
                 state.isPinching = isPinchingNow;
 
-                // Thumb Down detection (Thumb Tip 4 -> Pinky MCP 17)
-                // This detects when the thumb is pulled in towards the palm/hand
+                // Thumb Down detection (Thumb Tip 4 -> Index Knuckle 5) - normalized by hand size
                 const thumbTip4 = landmarks[4];
-                const indexMCP5 = landmarks[5]; // Changed from Pinky (17) to Index Knuckle (5)
+                const indexMCP5 = landmarks[5];
                 
-                // Calculate distance using hypotenuse (standard 2D distance formula)
-                const thumbDownDist = Math.hypot(thumbTip4.x - indexMCP5.x, thumbTip4.y - indexMCP5.y);
+                const thumbDownDist = Math.hypot(thumbTip4.x - indexMCP5.x, thumbTip4.y - indexMCP5.y, (thumbTip4.z || 0) - (indexMCP5.z || 0));
+                const normalizedThumbDownDist = handSize > 0 ? thumbDownDist / handSize : thumbDownDist;
                 
-                state.thumbDownDist = thumbDownDist;
-                state.isThumbDown = thumbDownDist < this.config.thumbTouchThreshold;
+                state.thumbDownDist = normalizedThumbDownDist;
+                state.isThumbDown = normalizedThumbDownDist < this.config.thumbTouchThreshold;
 
                 // Rotation (Wrist 0 -> Middle MCP 9)
                 const wrist = landmarks[0];
@@ -309,22 +487,77 @@ class GestureEngine {
                 const dy = middleMCP.y - wrist.y;
                 const dx = middleMCP.x - wrist.x;
                 let angle = Math.atan2(dy, dx) * (180 / Math.PI);
-                if (angle < 0) angle += 360;
+                angle = (angle + 90 + 360) % 360; // Upward hand = 0deg (was 270deg)
                 state.rotation = angle;
+
+                // Rotation 2 (Thumb Tip 4 -> Index Tip 8)
+                const dy2 = indexTip.y - thumbTip.y;
+                const dx2 = indexTip.x - thumbTip.x;
+                let angle2 = Math.atan2(dy2, dx2) * (180 / Math.PI);
+                angle2 = (angle2 + 90 + 360) % 360; // Upward vector = 0deg (was 270deg)
+                state.rotationThumbIndex = angle2;
             });
 
             // Global Combinatorial Logic (Dual Hand)
             if (results.landmarks.length === 2) {
                 const index1 = results.landmarks[0][8];
                 const index2 = results.landmarks[1][8];
-                const dist = Math.hypot(index1.x - index2.x, index1.y - index2.y);
-                this.liveState.global.indexTouchDistance = dist;
-                this.liveState.global.bothIndexesTouching = dist < this.config.touchThreshold;
+                
+                // Calculate hand sizes for both hands
+                const handSize1 = (() => {
+                    const wristToThumb = Math.hypot(
+                        results.landmarks[0][0].x - results.landmarks[0][1].x,
+                        results.landmarks[0][0].y - results.landmarks[0][1].y,
+                        (results.landmarks[0][0].z || 0) - (results.landmarks[0][1].z || 0)
+                    );
+                    const wristToPinky = Math.hypot(
+                        results.landmarks[0][0].x - results.landmarks[0][17].x,
+                        results.landmarks[0][0].y - results.landmarks[0][17].y,
+                        (results.landmarks[0][0].z || 0) - (results.landmarks[0][17].z || 0)
+                    );
+                    const thumbMCPToDIP = Math.hypot(
+                        results.landmarks[0][2].x - results.landmarks[0][3].x,
+                        results.landmarks[0][2].y - results.landmarks[0][3].y,
+                        (results.landmarks[0][2].z || 0) - (results.landmarks[0][3].z || 0)
+                    );
+                    return (wristToThumb + wristToPinky + thumbMCPToDIP) / 3;
+                })();
+
+                const handSize2 = (() => {
+                    const wristToThumb = Math.hypot(
+                        results.landmarks[1][0].x - results.landmarks[1][1].x,
+                        results.landmarks[1][0].y - results.landmarks[1][1].y,
+                        (results.landmarks[1][0].z || 0) - (results.landmarks[1][1].z || 0)
+                    );
+                    const wristToPinky = Math.hypot(
+                        results.landmarks[1][0].x - results.landmarks[1][17].x,
+                        results.landmarks[1][0].y - results.landmarks[1][17].y,
+                        (results.landmarks[1][0].z || 0) - (results.landmarks[1][17].z || 0)
+                    );
+                    const thumbMCPToDIP = Math.hypot(
+                        results.landmarks[1][2].x - results.landmarks[1][3].x,
+                        results.landmarks[1][2].y - results.landmarks[1][3].y,
+                        (results.landmarks[1][2].z || 0) - (results.landmarks[1][3].z || 0)
+                    );
+                    return (wristToThumb + wristToPinky + thumbMCPToDIP) / 3;
+                })();
+
+                const avgHandSize = (handSize1 + handSize2) / 2;
+                const dist = Math.hypot(index1.x - index2.x, index1.y - index2.y, (index1.z || 0) - (index2.z || 0));
+                const normalizedIndexDistance = avgHandSize > 0 ? dist / avgHandSize : dist;
+                
+                this.liveState.global.indexTouchDistance = normalizedIndexDistance;
+                this.liveState.global.bothIndexesTouching = normalizedIndexDistance < this.config.touchThreshold;
             } else {
                 this.liveState.global.bothIndexesTouching = false;
             }
 
-            this._updateDebugUI(); // <--- ADD THIS LINE
+            // Update gesture detector after state is built
+            if (this.gestureDetector) {
+                this.gestureDetector.updateDetectionForState(this.liveState);
+            }
+
+            this._updateDebugUI(); 
 
             if (this.onUpdateCallback) {
                 this.onUpdateCallback(this.liveState);
@@ -357,19 +590,159 @@ class GestureEngine {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
         ctx.fillRect(0, 0, w, h);
 
-        // Draw hand landmarks and connections
-        if (this.isDebug && results && results.landmarks && Array.isArray(results.landmarks)) {
-            results.landmarks.forEach((landmarks, index) => {
-                const color = index === 0 ? '#00FF00' : '#FF0000';
-                try {
-                    if (window.drawConnectors) {
-                        window.drawConnectors(ctx, landmarks, window.HAND_CONNECTIONS || [], { color, lineWidth: 2 });
-                        window.drawLandmarks(ctx, landmarks, { color, lineWidth: 1 });
-                    } else if (window.drawLandmarks) {
-                        window.drawLandmarks(ctx, landmarks, { color, lineWidth: 1 });
+        // Draw hand landmarks from liveState (which has processed/mirrored landmarks)
+        if (this.isDebug && this.liveState && this.liveState.hands) {
+            this.liveState.hands.forEach((hand, index) => {
+                if (!hand.exists || !hand.landmarks || hand.landmarks.length === 0) return;
+                
+                const color = hand.handedness === 'Left' ? this.debugColors.cyan : this.debugColors.orange;
+                const landmarks = hand.landmarks;
+                
+                // Reset graphics state
+                ctx.globalAlpha = 1.0;
+                ctx.setLineDash([]);
+                
+                // Draw connections between landmarks
+                if (window.HAND_CONNECTIONS) {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2;
+                    
+                    try {
+                        // HAND_CONNECTIONS might be an array or iterable
+                        const connections = Array.from(window.HAND_CONNECTIONS);
+                        for (let i = 0; i < connections.length; i++) {
+                            const connection = connections[i];
+                            const start = connection[0];
+                            const end = connection[1];
+                            
+                            if (landmarks[start] && landmarks[end]) {
+                                const x1 = (1 - landmarks[start].x) * w;
+                                const y1 = landmarks[start].y * h;
+                                const x2 = (1 - landmarks[end].x) * w;
+                                const y2 = landmarks[end].y * h;
+                                
+                                ctx.beginPath();
+                                ctx.moveTo(x1, y1);
+                                ctx.lineTo(x2, y2);
+                                ctx.stroke();
+                            }
+                        }
+                    } catch (e) {
+                        // Silently skip if HAND_CONNECTIONS format is unexpected
                     }
-                } catch (err) {
-                    // ignored: might not have drawing utils loaded in fallback mode
+                }
+                
+                // Draw wrist base as a square
+                if (landmarks[0]) {
+                    const wristX = (1 - landmarks[0].x) * w;
+                    const wristY = landmarks[0].y * h;
+                    const squareSize = 20;
+                    
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(wristX - squareSize/2, wristY - squareSize/2, squareSize, squareSize);
+                }
+                
+                // Draw finger lines: 3 connections per finger (between all knuckles)
+                // Fingers: Thumb (1-4), Index (5-8), Middle (9-12), Ring (13-16), Pinky (17-20)
+                const fingerBases = [1, 5, 9, 13, 17];
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                
+                for (let i = 0; i < fingerBases.length; i++) {
+                    const base = fingerBases[i];
+                    
+                    // Draw 3 connections: base->joint1, joint1->joint2, joint2->tip
+                    for (let j = 0; j < 3; j++) {
+                        const start = base + j;
+                        const end = base + j + 1;
+                        
+                        if (landmarks[start] && landmarks[end]) {
+                            const x1 = (1 - landmarks[start].x) * w;
+                            const y1 = landmarks[start].y * h;
+                            const x2 = (1 - landmarks[end].x) * w;
+                            const y2 = landmarks[end].y * h;
+                            
+                            ctx.beginPath();
+                            ctx.moveTo(x1, y1);
+                            ctx.lineTo(x2, y2);
+                            ctx.stroke();
+                        }
+                    }
+                }
+
+                // Draw rotation vectors
+                const toCanvas = (i) => {
+                    const lm = landmarks[i];
+                    if (!lm) return null;
+                    return { x: (1 - lm.x) * w, y: lm.y * h };
+                };
+
+                const wristPt = toCanvas(0);
+                const middleMCPPt = toCanvas(9);
+                if (wristPt && middleMCPPt) {
+                    ctx.strokeStyle = this.debugColors.magenta;
+                    ctx.lineWidth = 2;
+                    ctx.globalAlpha = 0.9;
+                    ctx.beginPath();
+                    ctx.moveTo(wristPt.x, wristPt.y);
+                    ctx.lineTo(middleMCPPt.x, middleMCPPt.y);
+                    ctx.stroke();
+
+                    const midX = (wristPt.x + middleMCPPt.x) / 2;
+                    const midY = (wristPt.y + middleMCPPt.y) / 2;
+                    ctx.fillStyle = this.debugColors.magenta;
+                    ctx.globalAlpha = 0.95;
+                    ctx.beginPath();
+                    ctx.arc(midX, midY, 5, 0, 2 * Math.PI);
+                    ctx.fill();
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+
+                const thumbTipPt = toCanvas(4);
+                const indexTipPt = toCanvas(8);
+                if (thumbTipPt && indexTipPt) {
+                    ctx.strokeStyle = this.debugColors.cyan;
+                    ctx.lineWidth = 2;
+                    ctx.globalAlpha = 0.9;
+                    ctx.beginPath();
+                    ctx.moveTo(thumbTipPt.x, thumbTipPt.y);
+                    ctx.lineTo(indexTipPt.x, indexTipPt.y);
+                    ctx.stroke();
+
+                    const midX = (thumbTipPt.x + indexTipPt.x) / 2;
+                    const midY = (thumbTipPt.y + indexTipPt.y) / 2;
+                    ctx.fillStyle = this.debugColors.cyan;
+                    ctx.globalAlpha = 0.95;
+                    ctx.beginPath();
+                    ctx.arc(midX, midY, 5, 0, 2 * Math.PI);
+                    ctx.fill();
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+                
+                // Draw landmark dots
+                for (let i = 0; i < landmarks.length; i++) {
+                    const landmark = landmarks[i];
+                    if (landmark) {
+                        const x = (1 - landmark.x) * w;
+                        const y = landmark.y * h;
+                        
+                        // Draw filled circle
+                        ctx.fillStyle = color;
+                        ctx.globalAlpha = 1.0;
+                        ctx.beginPath();
+                        ctx.arc(x, y, 4, 0, 2 * Math.PI);
+                        ctx.fill();
+                        
+                        // Draw outline
+                        ctx.strokeStyle = '#fff';
+                        ctx.lineWidth = 1;
+                        ctx.stroke();
+                    }
                 }
             });
         }
