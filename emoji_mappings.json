@@ -1,0 +1,74 @@
+[
+  {
+    "emoji": "🖐️",
+    "gesture": "openHand",
+    "flipX": false,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "🖖",
+    "gesture": "liveLongProsper",
+    "flipX": false,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "👌",
+    "gesture": "OK",
+    "flipX": true,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "✌️",
+    "gesture": "peace",
+    "flipX": false,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "🤘",
+    "gesture": "rock",
+    "flipX": false,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "🤙",
+    "gesture": "callMe",
+    "flipX": true,
+    "rotDeg": -90,
+    "rotFlipDeg": 180,
+    "rotFlipOnSameSide": true
+  },
+  {
+    "emoji": "☝️",
+    "gesture": "oneFinger",
+    "flipX": false,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "👍",
+    "gesture": "thumbUp",
+    "flipX": true,
+    "rotDeg": 90,
+    "rotFlipDeg": 180,
+    "rotFlipOnSameSide": false
+  },
+  {
+    "emoji": "✊",
+    "gesture": "fist",
+    "flipX": false,
+    "rotDeg": 0,
+    "rotFlipDeg": 0,
+    "rotFlipOnSameSide": false
+  }
+]

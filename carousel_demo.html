@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gesture Carousel Demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bomber+Escort&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Courier New', monospace;
+            background: #0a0a0a;
+            color: #00ffff;
+            overflow: hidden;
+            text-transform: uppercase;
+        }
+
+        .screen {
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            overflow-x: auto;
+            overflow-y: hidden;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        #screen1 {
+            flex-direction: column;
+        }
+
+        .carousel {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            /* padding: 0 50px; */
+            z-index: 10;
+        }
+
+        .carousel.vertical {
+            flex-direction: column;
+            /* padding: 50px 0; */
+        }
+
+        .carousel-container.vertical {
+
+            flex-direction: column;
+            /* padding: 50px 0; */
+        }
+
+        /* Custom scrollbar styling */
+        .carousel-container::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+
+        .carousel-container::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+
+        .carousel::-webkit-scrollbar-thumb {
+            background: rgba(102, 126, 234, 0.6);
+            border-radius: 4px;
+        }
+
+        .carousel::-webkit-scrollbar-thumb:hover {
+            background: rgba(102, 126, 234, 0.8);
+        }
+
+        .carousel-item {
+            position: relative;
+            width: 14vh;
+            height: 14vh;
+            min-width: 14vh;
+            min-height: 14vh;
+            background: transparent;
+            border: 1px solid #00ffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            color: #00ffff;
+            text-transform: uppercase;
+        }
+
+        .carousel-item.centered {
+            box-shadow: 0 0 40px currentColor;
+            z-index: 10;
+        }
+
+        .carousel-item.zoomed {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(1.5);
+            width: 300px;
+            height: 300px;
+            z-index: 100;
+        }
+
+        /* Bento layout container */
+        .bento-container {
+            width: 100%;
+            height: 100%;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            grid-auto-flow: dense;
+            gap: 20px;
+            padding: 0;
+            box-sizing: border-box;
+            pointer-events: none;
+            z-index: 5;
+            order: 1;
+        }
+
+        /* NEW LAYOUTS */
+        /* LAYOUT 1: 2x3 and 1x3 */
+        .layout-1 .box-A { grid-area: 1 / 1 / 4 / 3; }
+        .layout-1 .box-B { grid-area: 1 / 3 / 4 / 4; }
+
+        /* LAYOUT 2: 3x1 and 3x2 */
+        .layout-2 .box-A { grid-area: 1 / 1 / 2 / 4; }
+        .layout-2 .box-B { grid-area: 2 / 1 / 4 / 4; }
+
+        /* LAYOUT 3: 1x1, 2x1, and 3x2 */
+        .layout-3 .box-A { grid-area: 1 / 1 / 2 / 2; }
+        .layout-3 .box-B { grid-area: 1 / 2 / 2 / 4; }
+        .layout-3 .box-C { grid-area: 2 / 1 / 4 / 4; }
+
+        /* Directional padding based on carousel position */
+        .bento-container.pad-left { padding-left: 250px; padding-top: 250px; padding-bottom: 250px; }
+        .bento-container.pad-right { padding-right: 250px; padding-top: 250px; padding-bottom: 250px; }
+        .bento-container.pad-top { padding-top: 250px; padding-left: 250px; padding-right: 250px; }
+        .bento-container.pad-bottom { padding-bottom: 250px; padding-left: 250px; padding-right: 250px; }
+        .bento-container.pad-center-left { padding-left: 250px; padding-top: 250px; padding-bottom: 250px; }
+        .bento-container.pad-center-right { padding-right: 250px; padding-top: 250px; padding-bottom: 250px; }
+
+        .bento-item {
+            background: transparent;
+            border: 1px solid #00ffff;
+            padding: 80px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: auto;
+            overflow: hidden;
+        }
+
+        .bento-item h2 {
+            margin: 0 0 10px 0;
+            font-family: 'Bomber Escort', monospace;
+            font-size: 25px;
+            font-weight: 100;
+            text-transform: uppercase;
+            background: transparent;
+            -webkit-text-stroke: 1px currentColor;
+            text-stroke: 1px currentColor;
+            -webkit-text-fill-color: transparent;
+            text-fill-color: transparent;
+            color: transparent;
+        }
+
+        .bento-item.box-A h2 {
+            font-size: 70px;
+        }
+
+        .bento-item p {
+            margin: 0;
+            color: #00ffff;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            text-transform: uppercase;
+            opacity: 0.8;
+        }
+
+        /* Carousel positioning variations */
+        .carousel-container.top { order: 0; }
+        .carousel-container.bottom { order: 2; }
+        .carousel-container.left .carousel { align-self: flex-start; }
+        .carousel-container.right { order: 2; }
+        .carousel-container.right .carousel { align-self: flex-end; }
+        
+        .carousel-container.top-left { order: 0; }
+        .carousel-container.top-left .carousel { align-self: flex-start; }
+        .carousel-container.top-right { order: 0; }
+        .carousel-container.top-right .carousel { align-self: flex-end; }
+        .carousel-container.bottom-left { order: 2; }
+        .carousel-container.bottom-left .carousel { align-self: flex-start; }
+        .carousel-container.bottom-right { order: 2; }
+        .carousel-container.bottom-right .carousel { align-self: flex-end; }
+
+        .item-name {
+            position: fixed;
+            top: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            font-weight: bold;
+            color: #667eea;
+            text-shadow: 0 2px 10px rgba(102, 126, 234, 0.5);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .item-name.visible { opacity: 1; }
+
+        .game-score {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #0a0a0a;
+            padding: 15px 20px;
+            border: 1px solid #00ffff;
+            font-family: 'Courier New', monospace;
+            font-size: 18px;
+            font-weight: bold;
+            color: #00ffff;
+            text-transform: uppercase;
+            z-index: 20;
+        }
+
+        .target-carousel-item {
+            background: rgba(255, 0, 0, 0.2) !important;
+            border-color: red !important;
+            color: red !important;
+        }
+
+        .broken-text {
+            font-family: 'Courier New', monospace;
+            letter-spacing: 2px;
+            word-spacing: 5px;
+        }
+
+        .debug-info {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #0a0a0a;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            color: #00ffff;
+            border: 1px solid #00ffff;
+            text-transform: uppercase;
+            z-index: 15;
+        }
+
+        .darkener-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.4);
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .content-wrapper {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2;
+            gap: 20px;
+            padding: 80px;
+                box-sizing: border-box;
+            }
+        
+
+        #screen1 .content-wrapper { flex-direction: column; }
+        .carousel-container { z-index: 10; }
+    </style>
+</head>
+<body>
+    <div class="darkener-overlay"></div>
+    
+    <div class="screen active" id="screen1">
+        <div class="content-wrapper">
+            <div class="bento-container" id="bento1"></div>
+            <div class="carousel-container">
+                <div class="carousel horizontal" id="carousel1">
+                    <div class="carousel-item" data-name="Alpha">Alpha</div>
+                    <div class="carousel-item" data-name="Beta">Beta</div>
+                    <div class="carousel-item" data-name="Gamma">Gamma</div>
+                    <div class="carousel-item" data-name="Delta">Delta</div>
+                    <div class="carousel-item" data-name="Epsilon">Epsilon</div>
+                    <div class="carousel-item" data-name="Zeta">Zeta</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="screen" id="screen2">
+        <div class="content-wrapper">
+            <div class="bento-container" id="bento2"></div>
+            <div class="carousel-container">
+                <div class="carousel vertical" id="carousel2">
+                    <div class="carousel-item" data-name="Alpha">Alpha</div>
+                    <div class="carousel-item" data-name="Beta">Beta</div>
+                    <div class="carousel-item" data-name="Gamma">Gamma</div>
+                    <div class="carousel-item" data-name="Delta">Delta</div>
+                    <div class="carousel-item" data-name="Epsilon">Epsilon</div>
+                    <div class="carousel-item" data-name="Zeta">Zeta</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="game-score" id="gameScore">SCORE: 0</div>
+    <div class="item-name" id="itemName"></div>
+    <div class="debug-info" id="debugInfo"></div>
+
+    <script src="GestureEngine.js"></script>
+    <script>
+        class GestureCarousel {
+            constructor() {
+                this.engine = null;
+                this.currentScreen = 1;
+                this.screenVisitCount = { 1: 0, 2: 0 };
+                this.carousels = {
+                    1: { element: document.getElementById('carousel1'), items: [], currentIndex: 0, isHorizontal: true },
+                    2: { element: document.getElementById('carousel2'), items: [], currentIndex: 0, isHorizontal: false }
+                };
+                this.itemName = document.getElementById('itemName');
+                this.debugInfo = document.getElementById('debugInfo');
+                this.gameScore = document.getElementById('gameScore');
+                
+                this.lastLeftHandX = 0;
+                this.lastLeftHandY = 0;
+                this.isRightPinching = false;
+                this.zoomedItem = null;
+                this.screenChangeTriggered = false;
+                this.lastHoveredItem = null; // Track last hovered carousel item
+                this.lastHoveredColor = 'cyan'; // Track last hovered item color
+                
+                // Game variables
+                this.score = 0;
+                this.currentTargetIndex = -1;
+                this.currentTargetScreen = 1;
+                
+                this.PINCH_WIDEN_THRESHOLD = 0.8;
+                this.PINCH_ACTIVE_THRESHOLD = 0.4;
+                
+                // Carousel colors for rotation
+                this.carouselColors = ['cyan', 'orange', 'magenta', 'lime', 'yellow'];
+                this.colorIndex = 0;
+                
+                // Static bento layouts for each color
+                this.colorBentoLayouts = {
+                    cyan: {
+                        layout1: [
+                            { html: '<h2>ALPHA</h2><p>SYSTEM INITIALIZATION SEQUENCE ACTIVATED WITH CYAN PROTOCOL.</p>', class: 'box-A' },
+                            { html: '<h2>BETA</h2><p>NETWORK SYNCHRONIZATION COMPLETE - DATA STREAMS OPTIMIZED.</p>', class: 'box-B' }
+                        ],
+                        layout2: [
+                            { html: '<h2>GAMMA</h2><p>INTERFACE MODULES LOADED - CYAN THEMING APPLIED.</p>', class: 'box-A' },
+                            { html: '<h2>DELTA</h2><p>SECURITY PROTOCOLS ENGAGED - FIREWALL STATUS ACTIVE.</p>', class: 'box-B' }
+                        ],
+                        layout3: [
+                            { html: '<h2>EPSILON</h2><p>MEMORY ALLOCATION SUCCESSFUL - CACHE CLEARED.</p>', class: 'box-A' },
+                            { html: '<h2>ZETA</h2><p>PROCESSOR MONITORING ENABLED - PERFORMANCE OPTIMAL.</p>', class: 'box-B' },
+                            { html: '<h2>ETA</h2><p>SYSTEM DIAGNOSTICS RUNNING - ALL MODULES OPERATIONAL.</p>', class: 'box-C' }
+                        ]
+                    },
+                    orange: {
+                        layout1: [
+                            { html: '<h2>ORANGE</h2><p>THERMAL REGULATION SYSTEM ONLINE - HEAT DISTRIBUTION ACTIVE.</p>', class: 'box-A' },
+                            { html: '<h2>WARM</h2><p>ENERGY CONSUMPTION MONITORED - POWER LEVELS STABLE.</p>', class: 'box-B' }
+                        ],
+                        layout2: [
+                            { html: '<h2>FIRE</h2><p>COMBUSTION ANALYSIS COMPLETE - BURN RATE OPTIMIZED.</p>', class: 'box-A' },
+                            { html: '<h2>FLAME</h2><p>IGNITION SEQUENCE READY - SPARK PLUGS CHARGED.</p>', class: 'box-B' }
+                        ],
+                        layout3: [
+                            { html: '<h2>BLAZE</h2><p>TEMPERATURE SENSORS CALIBRATED - THERMOSTAT SET.</p>', class: 'box-A' },
+                            { html: '<h2>HEAT</h2><p>RADIATION LEVELS MONITORED - SAFETY PROTOCOLS ENGAGED.</p>', class: 'box-B' },
+                            { html: '<h2>SOLAR</h2><p>PHOTOVOLTAIC CELLS ACTIVE - ENERGY HARVESTING OPTIMAL.</p>', class: 'box-C' }
+                        ]
+                    },
+                    magenta: {
+                        layout1: [
+                            { html: '<h2>MAGENTA</h2><p>QUANTUM ENTANGLEMENT DETECTED - PARTICLE WAVES SYNCHRONIZED.</p>', class: 'box-A' },
+                            { html: '<h2>PURPLE</h2><p>DIMENSIONAL PORTAL STABLE - WORMHOLE COORDINATES LOCKED.</p>', class: 'box-B' }
+                        ],
+                        layout2: [
+                            { html: '<h2>VIOLET</h2><p>PSYCHIC RESONANCE AMPLIFIED - TELEPATHIC LINK ESTABLISHED.</p>', class: 'box-A' },
+                            { html: '<h2>INDIGO</h2><p>AURA VISIBILITY ENHANCED - CHAKRA ALIGNMENT COMPLETE.</p>', class: 'box-B' }
+                        ],
+                        layout3: [
+                            { html: '<h2>LAVENDER</h2><p>DREAM STATE INITIATED - SUBCONSCIOUS ACCESS GRANTED.</p>', class: 'box-A' },
+                            { html: '<h2>FUCHSIA</h2><p>COSMIC ENERGY CHANNELING - INTERDIMENSIONAL GATE OPEN.</p>', class: 'box-B' },
+                            { html: '<h2>PLUM</h2><p>MYSTICAL POWERS AWAKENED - ANCIENT RUNES DECIPHERED.</p>', class: 'box-C' }
+                        ]
+                    },
+                    lime: {
+                        layout1: [
+                            { html: '<h2>LIME</h2><p>PHOTOSYNTHESIS SYSTEMS ONLINE - CHLOROPHYLL PRODUCTION MAXIMUM.</p>', class: 'box-A' },
+                            { html: '<h2>GREEN</h2><p>ORGANIC MATTER PROCESSED - NUTRIENT CYCLE OPTIMIZED.</p>', class: 'box-B' }
+                        ],
+                        layout2: [
+                            { html: '<h2>LEAF</h2><p>PLANT GROWTH ACCELERATED - STEM ELONGATION ACTIVE.</p>', class: 'box-A' },
+                            { html: '<h2>FOREST</h2><p>TREE CANOPY EXPANDED - ROOT SYSTEM DEEPENED.</p>', class: 'box-B' }
+                        ],
+                        layout3: [
+                            { html: '<h2>NATURE</h2><p>ECOSYSTEM BALANCED - BIODIVERSITY MAINTAINED.</p>', class: 'box-A' },
+                            { html: '<h2>EARTH</h2><p>SOIL COMPOSITION ANALYZED - MINERALS OPTIMIZED.</p>', class: 'box-B' },
+                            { html: '<h2>Life</h2><p>BIOLOGICAL PROCESSES SYNCHRONIZED - EVOLUTION ACCELERATED.</p>', class: 'box-C' }
+                        ]
+                    },
+                    yellow: {
+                        layout1: [
+                            { html: '<h2>YELLOW</h2><p>SOLAR PANELS ALIGNED - SUNLIGHT ABSORPTION MAXIMUM.</p>', class: 'box-A' },
+                            { html: '<h2>GOLD</h2><p>PRECIOUS METALS REFINED - PURITY LEVEL 99.9%.</p>', class: 'box-B' }
+                        ],
+                        layout2: [
+                            { html: '<h2>SUN</h2><p>STELLAR RADIATION MONITORED - UV LEVELS SAFE.</p>', class: 'box-A' },
+                            { html: '<h2>LIGHT</h2><p>PHOTON EMISSION STABLE - LUMINOSITY OPTIMAL.</p>', class: 'box-B' }
+                        ],
+                        layout3: [
+                            { html: '<h2>RAY</h2><p>ELECTROMAGNETIC SPECTRUM ANALYZED - FREQUENCIES CALIBRATED.</p>', class: 'box-A' },
+                            { html: '<h2>BEAM</h2><p>LASER FOCUSING PRECISE - TARGET ACQUISITION COMPLETE.</p>', class: 'box-B' },
+                            { html: '<h2>SHINE</h2><p>ILLUMINATION SYSTEMS ACTIVE - BRIGHTNESS LEVELS OPTIMAL.</p>', class: 'box-C' }
+                        ]
+                    }
+                };
+                
+                // Broken text content for red target
+                this.brokenTextContent = {
+                    layout1: [
+                        { html: '<h2 class="broken-text">@#$%&*!</h2><p class="broken-text">5Y573M C0RRUPT3D - D@7@ 5TR34M F41LUR3...</p>', class: 'box-A' },
+                        { html: '<h2 class="broken-text">X&Z@#%</h2><p class="broken-text">M3M0RY L34K D373CT3D - C4CH3 1NV4L1D...</p>', class: 'box-B' }
+                    ],
+                    layout2: [
+                        { html: '<h2 class="broken-text">!@#$%^&</h2><p class="broken-text">N37W0RK 3RR0R - P4CK37 L055 C0NF1RM3D...</p>', class: 'box-A' },
+                        { html: '<h2 class="broken-text">%^&*()@</h2><p class="broken-text">F1R3W4LL BR34CH - S3CUR1TY C0MPR0M153D...</p>', class: 'box-B' }
+                    ],
+                    layout3: [
+                        { html: '<h2 class="broken-text">@#$%^&*</h2><p class="broken-text">CPU 0V3RH34T - TH3RM4L 5HUTD0WN 1N1T14T3D...</p>', class: 'box-A' },
+                        { html: '<h2 class="broken-text">&*()#$@</h2><p class="broken-text">D15K R34D 3RR0R - 53CTOR F41LUR3 D373CT3D...</p>', class: 'box-B' },
+                        { html: '<h2 class="broken-text">!@#$%^&</h2><p class="broken-text">R4M C0RRUPT10N - M3M0RY DUMP 1N PR0GR355...</p>', class: 'box-C' }
+                    ]
+                };
+                
+                this.horizontalPositions = ['bottom-left', 'top-left', 'bottom-right', 'top-right', 'bottom-center', 'top-center'];
+                this.verticalPositions = ['left', 'right', 'left', 'right', 'center-left', 'center-right'];
+                
+                this.init();
+            }
+
+            async init() {
+                this.engine = new GestureEngine();
+                await this.engine.init({ 
+                    enableVideoPreview: true, 
+                    showSmallVideoPreview: false,
+                    debug: false 
+                });
+                
+                this.engine.onUpdate((state) => this.handleGestureUpdate(state));
+                
+                this.initializeCarousels();
+                this.generateBentoContent();
+                this.positionCarousels();
+                this.initializeGame();
+                
+                console.log('Gesture Carousel initialized');
+            }
+
+            initializeGame() {
+                // Select random target carousel item
+                this.selectRandomCarouselTarget();
+                this.updateScoreDisplay();
+                
+                // Set initial bento layout based on first carousel item
+                const initialCarousel = this.carousels[this.currentScreen];
+                if (initialCarousel.items.length > 0) {
+                    const initialItem = initialCarousel.items[0];
+                    const initialColor = this.carouselColors[0];
+                    this.updateBentoLayout(initialColor, initialItem);
+                }
+            }
+
+            selectRandomCarouselTarget() {
+                // Remove previous target
+                document.querySelectorAll('.target-carousel-item').forEach(el => {
+                    el.classList.remove('target-carousel-item');
+                });
+                
+                // Select random screen and item from both carousels
+                this.currentTargetScreen = Math.random() > 0.5 ? 1 : 2;
+                const carousel = this.carousels[this.currentTargetScreen];
+                
+                // Only select from the first 6 items (Alpha through Zeta)
+                const availableItems = carousel.items.slice(0, 6);
+                
+                if (availableItems.length > 0) {
+                    this.currentTargetIndex = Math.floor(Math.random() * availableItems.length);
+                    const targetItem = availableItems[this.currentTargetIndex];
+                    targetItem.classList.add('target-carousel-item');
+                    
+                    // Update bento layout immediately to show red target effect
+                    this.updateBentoLayout('red', targetItem);
+                }
+            }
+
+            updateScoreDisplay() {
+                this.gameScore.textContent = `SCORE: ${this.score}`;
+            }
+
+            checkTargetHit() {
+                // Check if user switched screens while hovering red target
+                if (this.lastHoveredItem && this.lastHoveredItem.classList.contains('target-carousel-item')) {
+                    // Correct - user hit the target!
+                    this.score += 10;
+                    this.updateScoreDisplay();
+                    
+                    // Select new target
+                    this.selectRandomCarouselTarget();
+                    
+                    // Update bento colors to match current hovered color
+                    this.updateBentoColors(this.lastHoveredColor);
+                }
+            }
+
+            updateBentoLayout(color, hoveredItem) {
+                const bento = document.getElementById(`bento${this.currentScreen}`);
+                
+                // Determine layout type
+                const totalVisits = this.screenVisitCount[1] + this.screenVisitCount[2];
+                let layoutTypeNum = ((totalVisits + this.currentScreen - 1) % 3) + 1;
+                const layoutKey = `layout${layoutTypeNum}`;
+                
+                // Check if hovering over red target
+                const isRedTarget = hoveredItem.classList.contains('target-carousel-item');
+                
+                // Get appropriate content
+                let items;
+                if (isRedTarget) {
+                    // Use broken text content for red target
+                    items = this.brokenTextContent[layoutKey];
+                } else {
+                    // Use color-specific content
+                    const colorLayouts = this.colorBentoLayouts[color];
+                    if (colorLayouts && colorLayouts[layoutKey]) {
+                        items = colorLayouts[layoutKey];
+                    } else {
+                        // Fallback to cyan content
+                        items = this.colorBentoLayouts.cyan[layoutKey];
+                    }
+                }
+                
+                // Clear and rebuild bento
+                bento.innerHTML = '';
+                bento.classList.remove('layout-1', 'layout-2', 'layout-3');
+                bento.classList.add(`layout-${layoutTypeNum}`);
+                
+                items.forEach(item => {
+                    const bentoItem = document.createElement('div');
+                    bentoItem.className = `bento-item ${item.class}`;
+                    bentoItem.innerHTML = item.html;
+                    
+                    // Apply color styling
+                    const itemColor = isRedTarget ? 'red' : color;
+                    bentoItem.style.color = itemColor;
+                    bentoItem.style.borderColor = itemColor;
+                    
+                    const h2Element = bentoItem.querySelector('h2');
+                    const pElement = bentoItem.querySelector('p');
+                    if (h2Element) h2Element.style.color = itemColor;
+                    if (pElement) pElement.style.color = itemColor;
+                    
+                    bento.appendChild(bentoItem);
+                });
+            }
+
+            updateBentoColors(color) {
+                // This method is now handled by updateBentoLayout
+                // Keeping for compatibility
+            }
+
+            generateBentoContent() {
+                // Initialize both screens dynamically
+                this.generateBentoContentForScreen(1);
+                this.generateBentoContentForScreen(2);
+            }
+
+            positionCarousels() {
+                const carousel1 = this.carousels[1].element;
+                const visitCount1 = this.screenVisitCount[1];
+                const position1 = this.horizontalPositions[visitCount1 % this.horizontalPositions.length];
+                const carouselContainer1 = carousel1.parentElement;
+                carousel1.className = 'carousel horizontal';
+                carouselContainer1.className = `carousel-container ${position1}`;
+                
+                const carousel2 = this.carousels[2].element;
+                const visitCount2 = this.screenVisitCount[2];
+                const position2 = this.verticalPositions[visitCount2 % this.verticalPositions.length];
+                const carouselContainer2 = carousel2.parentElement;
+                carousel2.className = 'carousel vertical';
+                carouselContainer2.className = `carousel-container ${position2}`;
+            }
+
+            initializeCarousels() {
+                Object.keys(this.carousels).forEach(screenNum => {
+                    const carousel = this.carousels[screenNum];
+                    carousel.items = Array.from(carousel.element.querySelectorAll('.carousel-item'));
+                    this.applyItemColors(carousel.items);
+                    this.updateCarouselPositions(screenNum);
+                });
+            }
+
+            applyItemColors(items) {
+                items.forEach((item, index) => {
+                    const colorIndex = index % this.carouselColors.length;
+                    const color = this.carouselColors[colorIndex];
+                    item.style.color = color;
+                    item.style.borderColor = color;
+                });
+            }
+
+            handleGestureUpdate(state) {
+                const leftHand = state.hands[0];
+                const rightHand = state.hands[1];
+
+                let debugText = `Screen: ${this.currentScreen}<br>`;
+                if (leftHand.exists) debugText += `Left: (${leftHand.position.x.toFixed(0)}, ${leftHand.position.y.toFixed(0)})<br>`;
+                if (rightHand.exists) {
+                    debugText += `Right: Pinch=${rightHand.isPinching}<br>`;
+                    debugText += `Pinch Dist: ${rightHand.pinchDistance.toFixed(3)}<br>`;
+                }
+                this.debugInfo.innerHTML = debugText;
+
+                if (leftHand.exists && !this.zoomedItem) this.handleLeftHandMovement(leftHand);
+                if (rightHand.exists) this.handleRightHandPinch(rightHand);
+            }
+
+            handleLeftHandMovement(leftHand) {
+                const carousel = this.carousels[this.currentScreen];
+                const handX = leftHand.position.x;
+                const handY = leftHand.position.y;
+                
+                if (carousel.isHorizontal) {
+                    const movement = handX - this.lastLeftHandX;
+                    if (Math.abs(movement) > 50) {
+                        if (movement > 0 && carousel.currentIndex < carousel.items.length - 1) carousel.currentIndex++;
+                        else if (movement < 0 && carousel.currentIndex > 0) carousel.currentIndex--;
+                        this.updateCarouselPositions(this.currentScreen);
+                        
+                        // Track last hovered item and its color
+                        const currentItem = carousel.items[carousel.currentIndex];
+                        this.lastHoveredItem = currentItem;
+                        const colorIndex = carousel.currentIndex % this.carouselColors.length;
+                        this.lastHoveredColor = this.carouselColors[colorIndex];
+                        
+                        // Update bento layout based on hovered color
+                        this.updateBentoLayout(this.lastHoveredColor, currentItem);
+                        
+                        this.lastLeftHandX = handX;
+                    }
+                } else {
+                    const movement = handY - this.lastLeftHandY;
+                    if (Math.abs(movement) > 50) {
+                        if (movement > 0 && carousel.currentIndex < carousel.items.length - 1) carousel.currentIndex++;
+                        else if (movement < 0 && carousel.currentIndex > 0) carousel.currentIndex--;
+                        this.updateCarouselPositions(this.currentScreen);
+                        
+                        // Track last hovered item and its color
+                        const currentItem = carousel.items[carousel.currentIndex];
+                        this.lastHoveredItem = currentItem;
+                        const colorIndex = carousel.currentIndex % this.carouselColors.length;
+                        this.lastHoveredColor = this.carouselColors[colorIndex];
+                        
+                        // Update bento layout based on hovered color
+                        this.updateBentoLayout(this.lastHoveredColor, currentItem);
+                        
+                        this.lastLeftHandY = handY;
+                    }
+                }
+            }
+
+            handleRightHandPinch(rightHand) {
+                const currentPinchDistance = rightHand.pinchDistance;
+                if (this.currentScreen === 1 && currentPinchDistance > this.PINCH_WIDEN_THRESHOLD && !this.screenChangeTriggered) {
+                    this.screenChangeTriggered = true;
+                    this.changeToScreen(2);
+                    return;
+                }
+                if (this.currentScreen === 2 && currentPinchDistance < this.PINCH_ACTIVE_THRESHOLD && !this.screenChangeTriggered) {
+                    this.screenChangeTriggered = true;
+                    this.changeToScreen(1);
+                    return;
+                }
+                if (this.screenChangeTriggered && currentPinchDistance > 0.5 && currentPinchDistance < 0.7) {
+                    this.screenChangeTriggered = false;
+                }
+            }
+
+            changeToScreen(screenNumber) {
+                // Check for target hit before changing screens
+                this.checkTargetHit();
+                
+                // Hide current screen
+                document.getElementById(`screen${this.currentScreen}`).classList.remove('active');
+                
+                // Increment visit count for current screen
+                this.screenVisitCount[this.currentScreen]++;
+                
+                this.currentScreen = screenNumber;
+                document.getElementById(`screen${this.currentScreen}`).classList.add('active');
+                this.generateBentoContentForScreen(this.currentScreen);
+                this.positionCarousels();
+                this.screenChangeTriggered = false;
+            }
+
+            generateBentoContentForScreen(screenNum) {
+                const bento = document.getElementById(`bento${screenNum}`);
+                
+                bento.classList.remove('layout-1', 'layout-2', 'layout-3');
+
+                // Determine layout 1, 2, or 3 based on total screen visits to showcase all 3 bento layouts 
+                const totalVisits = this.screenVisitCount[1] + this.screenVisitCount[2];
+                // Calculates offset based on the screen to switch layouts upon transitions
+                let layoutTypeNum = ((totalVisits + screenNum - 1) % 3) + 1;
+                
+                bento.classList.add(`layout-${layoutTypeNum}`);
+
+                // Get the name and color from the last hovered item
+                const lastItemName = this.lastHoveredItem ? this.lastHoveredItem.getAttribute('data-name') : 'SYSTEM';
+                const screenColor = this.lastHoveredColor;
+                
+                let items = [];
+                if (layoutTypeNum === 1) {
+                    items = [
+                        { html: `<h2>${lastItemName}</h2><p>ADVANCED USER INTERFACE DESIGN WITH INTUITIVE NAVIGATION AND RESPONSIVE LAYOUTS.</p>`, class: 'box-A' },
+                        { html: '<h2>PROTOCOL</h2><p>SECURE COMMUNICATION PROTOCOLS WITH ENCRYPTION AND DATA INTEGRITY VERIFICATION.</p>', class: 'box-B' }
+                    ];
+                } else if (layoutTypeNum === 2) {
+                    items = [
+                        { html: `<h2>${lastItemName}</h2><p>OPTIMIZED DATABASE QUERIES WITH INDEX MANAGEMENT AND CACHING STRATEGIES.</p>`, class: 'box-A' },
+                        { html: '<h2>NETWORK</h2><p>NETWORK TOPOLOGY MAPPING WITH BANDWIDTH MONITORING AND TRAFFIC ANALYSIS.</p>', class: 'box-B' }
+                    ];
+                } else {
+                    items = [
+                        { html: `<h2>${lastItemName}</h2><p>EFFICIENT DATA STORAGE SOLUTIONS WITH BACKUP AND RECOVERY CAPABILITIES.</p>`, class: 'box-A' },
+                        { html: '<h2>METRICS</h2><p>SOPHISTICATED METRICS COLLECTION AND KPI TRACKING DASHBOARD.</p>', class: 'box-B' },
+                        { html: '<h2>SYSTEM</h2><p>COMPREHENSIVE SYSTEM MONITORING WITH REAL-TIME ALERTS AND PERFORMANCE METRICS.</p>', class: 'box-C' }
+                    ];
+                }
+                
+                bento.innerHTML = '';
+                
+                items.forEach(item => {
+                    const bentoItem = document.createElement('div');
+                    
+                    bentoItem.className = `bento-item ${item.class}`;
+                    bentoItem.innerHTML = item.html;
+                    bentoItem.style.color = screenColor;
+                    bentoItem.style.borderColor = screenColor;
+                    bentoItem.querySelector('h2').style.color = screenColor;
+                    bentoItem.querySelector('p').style.color = screenColor;
+                    
+                    bento.appendChild(bentoItem);
+                });
+            }
+
+            updateCarouselPositions(screenNum) {
+                const carousel = this.carousels[screenNum];
+                const items = carousel.items;
+                const currentIndex = carousel.currentIndex;
+                const isHorizontal = carousel.isHorizontal;
+                
+                items.forEach((item, index) => {
+                    item.classList.remove('centered');
+                    // Remove dynamic background
+                    item.style.background = 'transparent';
+                    
+                    if (index === currentIndex) {
+                        item.classList.add('centered');
+                        
+                        // Set dynamic background color based on item's color
+                        const itemColor = window.getComputedStyle(item).color;
+                        const rgb = itemColor.match(/\d+/g);
+                        if (rgb) {
+                            item.style.background = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.2)`;
+                        }
+                        
+                        if (isHorizontal) {
+                            const itemLeft = item.offsetLeft - (carousel.element.offsetWidth / 2) + (item.offsetWidth / 2);
+                            carousel.element.scrollLeft = itemLeft;
+                        } else {
+                            const itemTop = item.offsetTop - (carousel.element.offsetHeight / 2) + (item.offsetHeight / 2);
+                            carousel.element.scrollTop = itemTop;
+                        }
+                    }
+                });
+            }
+        }
+
+        window.addEventListener('load', () => {
+            new GestureCarousel();
+        });
+    </script>
+</body>
+</html>

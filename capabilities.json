@@ -37,10 +37,10 @@
         ],
         "gesture_detection": {
             "type": "Saved-gesture matching (optional add-on)",
-            "enabled_by": "If GestureDetector.js is loaded, GestureEngine auto-loads 'gestures.json' by default; pass a string to override or null/false to disable",
+            "enabled_by": "If GestureDetector is loaded, GestureEngine enables saved-gesture detection; or pass { gestureDetector: true } to auto-load addons/GestureDetector.js (no extra script tag needed). Default JSON path is addons/gestures.json; pass a string to override or null/false to disable.",
             "requires": {
-                "script": "GestureDetector.js must be loaded before GestureEngine creates the detector",
-                "gesture_json": "A fetch-accessible JSON file (typically gestures.json) served from the same origin/path as your app"
+                "script": "Optional: GestureEngine can auto-load addons/GestureDetector.js when gestureDetector=true, otherwise you may include it manually.",
+                "gesture_json": "A fetch-accessible JSON file (typically addons/gestures.json) served from the same origin/path as your app"
             },
             "engine_methods": {
                 "getDetectedGesture(handIndex)": "Returns highest match or null (0=left, 1=right)",
@@ -53,7 +53,7 @@
                 "getMatchesForLandmarks(landmarks)": "Returns top 5 matches for a single hand landmarks array",
                 "getGestureCount()": "Number of loaded gestures",
                 "getGestureNames()": "Array of loaded gesture names",
-                "getDebugHtml()": "HTML fragment used by GestureEngine debug panel"
+                "getDebugHtml()": "Optional (addons/debug.js): HTML fragment used by debug UIs"
             },
             "match_object": {
                 "id": "number|string (copied from saved gesture)",
@@ -89,7 +89,8 @@
                         "pinchDistance": "float",
                         "rotation": "float (degrees)",
                         "rotationThumbIndex": "float (degrees)",
-                        "position": "{x, y, z} in pixels",
+                        "palmSide": "string ('front'|'back'|'unknown')",
+                        "position": "{x, y} in pixels; z is MediaPipe landmark depth (avg of wrist/indexMCP/pinkyMCP z)",
                         "handedness": "string ('Left'|'Right')",
                         "isPhysicalLeft": "boolean",
                         "landmarks": "Array[21] of {x,y,z} (MediaPipe landmark objects) or null"
@@ -105,24 +106,33 @@
             "active_zone_check": "isHandInVolume(handIndex, volume)",
             "distance_between_hands": "getDistanceBetweenHands()",
             "elements_at_hand": "getElementsAtHand(handIndex)",
-            "angle_between_points": "getAngleBetweenPoints(p1, p2)"
+            "angle_between_points": "getAngleBetweenPoints(p1, p2)",
+            "palm_side": "getPalmSide(handIndex) -> 'front'|'back'|'unknown'",
+            "palm_sides": "getPalmSides() -> ['front'|'back'|'unknown', ...]"
         },
         "integration": {
             "setup": [
                 "Include <script src='GestureEngine.js'></script> in your HTML.",
-                "Optional (saved gesture detection): include <script src='GestureDetector.js'></script> (GestureEngine will auto-load gestures.json by default)",
-                "Instantiate: window.gestureEngine = new GestureEngine(/* gestureJsonPath? */);",
+                "Optional (saved gesture detection): window.gestureEngine = new GestureEngine({ gestureDetector: true });",
+                "Instantiate: window.gestureEngine = new GestureEngine(/* gestureJsonPathOrOptions? */);",
                 "Initialize: await window.gestureEngine.init(); (Loads MediaPipe from CDN; initializes GestureDetector if enabled)",
                 "Update listener: window.gestureEngine.onUpdate((state) => { ... });"
             ],
             "options": {
-                "gestureJsonPath": "Constructor arg (string|undefined|null|false). Omitted/undefined loads 'gestures.json' (if GestureDetector.js is loaded); string overrides; null/false disables",
+                "gestureJsonPath": "Constructor arg or options.gestureJsonPath (string|undefined|null|false). Omitted/undefined defaults to 'addons/gestures.json' when detection is enabled; string overrides; null/false disables",
+                "gestureDetector": "Constructor options (boolean). true auto-loads addons/GestureDetector.js; false disables saved-gesture detection",
+                "gestureDetectorScript": "Constructor options (string). Custom GestureDetector script URL for auto-load",
+                "gestureDetectorDebug": "Constructor options (boolean). true auto-loads addons/debug.js (adds getDebugHtml to the detector)",
+                "gestureDetectorDebugScript": "Constructor options (string). Custom debug extension script URL for auto-load",
                 "videoElement": "DOM <video> element to use as input (fallback to internal webcam if missing)",
                 "canvasElement": "DOM <canvas> overlay element for rendering landmarks",
                 "enableVideoPreview": "boolean: true auto-adds .input_video + .output_canvas to DOM and shows camera feed overlay",
+                "showSmallVideoPreview": "boolean: true shows small video preview in corner (requires enableVideoPreview=true)",
                 "width": "Preferred input video width",
                 "height": "Preferred input video height",
-                "debug": "boolean: true draws hand landmarks (dots) + connections (lines) and shows a debug panel including gesture detection matches (if enabled)"
+                "debugLines": "boolean: draws hand landmarks (dots) + connections (lines)",
+                "debugPanel": "boolean: shows a debug panel including gesture detection matches (if enabled)",
+                "debug": "boolean: backwards-compat alias for enabling both debugLines + debugPanel"
             },
             "requirements": {
                 "internet": "Required for dynamic MediaPipe CDN loading",

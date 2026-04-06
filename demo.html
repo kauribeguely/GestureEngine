@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gesture Demo</title>
+    <style>
+        #panel {
+            position: fixed;
+            left: 10px;
+            top: 10px;
+            width: min(420px, calc(100vw - 20px));
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.70);
+            padding: 10px 12px;
+            color: #00ffff;
+            font-size: 20px;
+            font-family: ui-monospace, monospace;
+        }
+
+        #gesture0, #gesture1 {
+            font-size: 30px;
+            font-weight: bold;
+        }
+
+        .k { color: #00ffff80; }
+        .v { color: #FF00FF; }
+        .on { color: #00FFFF; }
+        .off { color: #FFA500; }
+
+        #emojiLayer {
+            position: fixed;
+            inset: 0;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .handEmoji {
+            position: absolute;
+            left: 0;
+            top: 0;
+            transform-origin: center;
+            font-size: 600px;
+            line-height: 1;
+            filter: drop-shadow(0 8px 18px rgba(0,0,0,0.45));
+        }
+    </style>
+</head>
+<body>
+    <div id="panel">
+        <h1>Gesture JS Demo</h1>
+
+        <div class="row"><span class="k">bothIndexesTouching</span>: <span id="bothIndexesTouching" class="v">n/a</span></div>
+        <div class="row"><span class="k">indexTouchDistance</span>: <span id="indexTouchDistance" class="v">n/a</span></div>
+
+        <h2>Hand 0 <span id="handedness0" class="k"></span></h2>
+        <div class="row"><span class="k">exists</span>: <span id="exists0" class="v">n/a</span></div>
+        <div class="row"><span class="k">isPinching</span>: <span id="isPinching0" class="v">n/a</span></div>
+        <div class="row"><span class="k">isThumbDown</span>: <span id="isThumbDown0" class="v">n/a</span></div>
+        <div class="row"><span class="k">pinchDistance</span>: <span id="pinchDistance0" class="v">n/a</span></div>
+        <div class="row"><span class="k">rotation</span>: <span id="rotation0" class="v">n/a</span></div>
+        <div class="row"><span class="k">rotationThumbIndex</span>: <span id="rotationThumbIndex0" class="v">n/a</span></div>
+        <div class="row"><span class="k">palmSide</span>: <span id="palmSide0" class="v">n/a</span></div>
+        <div class="row"><span class="k">gesture</span>: <span id="gesture0" class="v">none</span></div>
+
+        <h2>Hand 1 <span id="handedness1" class="k"></span></h2>
+        <div class="row"><span class="k">exists</span>: <span id="exists1" class="v">n/a</span></div>
+        <div class="row"><span class="k">isPinching</span>: <span id="isPinching1" class="v">n/a</span></div>
+        <div class="row"><span class="k">isThumbDown</span>: <span id="isThumbDown1" class="v">n/a</span></div>
+        <div class="row"><span class="k">pinchDistance</span>: <span id="pinchDistance1" class="v">n/a</span></div>
+        <div class="row"><span class="k">rotation</span>: <span id="rotation1" class="v">n/a</span></div>
+        <div class="row"><span class="k">rotationThumbIndex</span>: <span id="rotationThumbIndex1" class="v">n/a</span></div>
+        <div class="row"><span class="k">palmSide</span>: <span id="palmSide1" class="v">n/a</span></div>
+        <div class="row"><span class="k">gesture</span>: <span id="gesture1" class="v">none</span></div>
+    </div>
+
+    <div id="emojiLayer">
+        <div id="emoji0" class="handEmoji">🖐️</div>
+        <div id="emoji1" class="handEmoji">🖐️</div>
+    </div>
+
+    <script src="GestureEngine.js"></script>
+    <script>
+        (async () => {
+            const engine = new GestureEngine({ gestureDetector: true });
+            window.gestureEngine = engine;
+
+            const fmt = (v, digits = 4) => {
+                if (v === null || v === undefined) return 'n/a';
+                if (!Number.isFinite(v)) return String(v);
+                return v.toFixed(digits);
+            };
+
+            const setText = (id, text) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = text;
+            };
+
+            const setBool = (id, value) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.textContent = String(!!value);
+                el.classList.remove('on', 'off', 'v');
+                el.classList.add(value ? 'on' : 'off');
+            };
+
+            try {
+                await engine.init({ enableVideoPreview: true, debugLines: false, debugPanel: false });
+
+                // Emoji rendering behavior (no panel UI)
+                const AUTO_FLIP_OTHER_HAND = true;
+                const FLIP_ON_BACK = true;
+                const BASE_FLIP_HAND0 = false;
+
+                let emojiMap = {};
+                try {
+                    const resp = await fetch('emoji_mappings.json', { cache: 'no-store' });
+                    if (resp.ok) {
+                        const rows = await resp.json();
+                        if (Array.isArray(rows)) {
+                            rows.forEach(r => {
+                                if (!r || !r.gesture || !r.emoji) return;
+                                const key = String(r.gesture).toLowerCase();
+                                emojiMap[key] = {
+                                    emoji: String(r.emoji),
+                                    flipX: !!r.flipX,
+                                    rotDeg: Number.isFinite(r.rotDeg) ? r.rotDeg : Number(r.rotDeg || 0),
+                                    rotFlipDeg: Number.isFinite(r.rotFlipDeg) ? r.rotFlipDeg : Number(r.rotFlipDeg || 0),
+                                    rotFlipOnSameSide: !!r.rotFlipOnSameSide
+                                };
+                            });
+                        }
+                    }
+                } catch (e) {}
+
+                const getMappingForGesture = (gestureName) => {
+                    if (!gestureName) return { emoji: '🖐️', flipX: false, rotDeg: 0, rotFlipDeg: 0, rotFlipOnSameSide: false };
+                    const key = String(gestureName).toLowerCase();
+                    return emojiMap[key] || { emoji: '🖐️', flipX: false, rotDeg: 0, rotFlipDeg: 0, rotFlipOnSameSide: false };
+                };
+
+                const updateEmoji = (state, handIndex, elEmoji) => {
+                    if (!elEmoji) return;
+                    const hand = state?.hands?.[handIndex];
+                    if (!hand || !hand.exists) {
+                        elEmoji.style.opacity = '0';
+                        return;
+                    }
+                    elEmoji.style.opacity = '1';
+
+                    const gestureName = engine.getDetectedGesture?.(handIndex)?.name;
+                    const mapping = getMappingForGesture(gestureName);
+                    elEmoji.textContent = mapping.emoji;
+
+                    const x = Number.isFinite(hand.position?.x) ? hand.position.x : 0;
+                    const y = Number.isFinite(hand.position?.y) ? hand.position.y : 0;
+                    const side = hand.palmSide || 'unknown';
+
+                    const baseAngle = Number.isFinite(hand.rotation) ? hand.rotation : 0;
+                    let angle = baseAngle + (Number.isFinite(mapping.rotDeg) ? mapping.rotDeg : 0);
+
+                    let flip = BASE_FLIP_HAND0;
+                    if (AUTO_FLIP_OTHER_HAND && handIndex === 1) flip = !flip;
+                    if (FLIP_ON_BACK && side === 'back') flip = !flip;
+                    if (mapping.flipX) flip = !flip;
+
+                    const isLeftHand = hand.handedness === 'Left';
+                    const isFront = side === 'front';
+                    const isSideKnown = (side === 'front' || side === 'back');
+                    const isSameSide = (isLeftHand === isFront); // Left+front or Right+back
+                    const applyOnSameSide = !!mapping.rotFlipOnSameSide;
+                    const shouldApplyRotFlip = applyOnSameSide ? isSameSide : !isSameSide;
+                    if (isSideKnown && shouldApplyRotFlip) {
+                        angle += (Number.isFinite(mapping.rotFlipDeg) ? mapping.rotFlipDeg : 0);
+                    }
+
+                    const flipX = flip ? -1 : 1;
+                    elEmoji.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${angle}deg) scaleX(${flipX})`;
+                };
+
+                const elEmoji0 = document.getElementById('emoji0');
+                const elEmoji1 = document.getElementById('emoji1');
+
+                engine.onUpdate((state) => {
+                    setBool('bothIndexesTouching', state?.global?.bothIndexesTouching);
+                    setText('indexTouchDistance', fmt(state?.global?.indexTouchDistance));
+
+                    setText('handedness0', state?.hands?.[0]?.handedness ? `(${state.hands[0].handedness})` : '');
+                    setBool('exists0', state?.hands?.[0]?.exists);
+                    setBool('isPinching0', state?.hands?.[0]?.isPinching);
+                    setBool('isThumbDown0', state?.hands?.[0]?.isThumbDown);
+                    setText('pinchDistance0', fmt(state?.hands?.[0]?.pinchDistance));
+                    setText('rotation0', fmt(state?.hands?.[0]?.rotation, 1));
+                    setText('rotationThumbIndex0', fmt(state?.hands?.[0]?.rotationThumbIndex, 1));
+                    setText('palmSide0', state?.hands?.[0]?.palmSide || 'unknown');
+                    setText('gesture0', engine.getDetectedGesture?.(0)?.name || 'none');
+
+                    setText('handedness1', state?.hands?.[1]?.handedness ? `(${state.hands[1].handedness})` : '');
+                    setBool('exists1', state?.hands?.[1]?.exists);
+                    setBool('isPinching1', state?.hands?.[1]?.isPinching);
+                    setBool('isThumbDown1', state?.hands?.[1]?.isThumbDown);
+                    setText('pinchDistance1', fmt(state?.hands?.[1]?.pinchDistance));
+                    setText('rotation1', fmt(state?.hands?.[1]?.rotation, 1));
+                    setText('rotationThumbIndex1', fmt(state?.hands?.[1]?.rotationThumbIndex, 1));
+                    setText('palmSide1', state?.hands?.[1]?.palmSide || 'unknown');
+                    setText('gesture1', engine.getDetectedGesture?.(1)?.name || 'none');
+
+                    updateEmoji(state, 0, elEmoji0);
+                    updateEmoji(state, 1, elEmoji1);
+                });
+            } catch (err) {
+            }
+        })();
+    </script>
+</body>
+</html>

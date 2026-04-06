@@ -3,15 +3,17 @@
  * @version 1.0.0
  * 
  * Usage:
- * const detector = new GestureDetector('gestures.json');
+ * const detector = new GestureDetector('addons/gestures.json');
  * await detector.init();
  * const matches = detector.getMatchesForLandmarks(landmarks);
  * const topMatch = detector.getDetectedSavedGesture(landmarks);
- * const debugHtml = detector.getDebugHtml();
+ * // Optional debug UI extension (separate file):
+ * // - include <script src="addons/debug.js"></script>
+ * // - or call window.GestureDetectorDebug.install(window.GestureDetector)
  */
 
 class GestureDetector {
-    constructor(gestureJsonPath = 'gestures.json') {
+    constructor(gestureJsonPath = 'addons/gestures.json') {
         this.gestureJsonPath = gestureJsonPath;
         this.savedGestures = [];
         this.lastDetectionResults = {
@@ -184,41 +186,6 @@ class GestureDetector {
             this.lastDetectionResults.rightHand = [];
             this.lastDetectionResults.lastRightMatch = null;
         }
-    }
-
-    /**
-     * Generate HTML for debug display
-     */
-    getDebugHtml() {
-        if (this.savedGestures.length === 0) {
-            return '<b style="color:#ff8800;">GestureDetector: No gestures loaded</b><br>';
-        }
-
-        let html = '<b style="color:#00ffff;">Gesture Detection</b><br>';
-
-        // Left hand matches
-        if (this.lastDetectionResults.leftHand.length > 0) {
-            html += '<span style="color:#888; font-size:11px;">🤚 Left Hand:</span><br>';
-            this.lastDetectionResults.leftHand.forEach((match, idx) => {
-                const color = idx === 0 ? '#00ffff' : '#777';
-                html += `<span style="color:${color}; font-size:11px; margin-left:10px;">${match.name}: ${match.similarity}%</span><br>`;
-            });
-        }
-
-        // Right hand matches
-        if (this.lastDetectionResults.rightHand.length > 0) {
-            html += '<span style="color:#888; font-size:11px;">🤜 Right Hand:</span><br>';
-            this.lastDetectionResults.rightHand.forEach((match, idx) => {
-                const color = idx === 0 ? '#00ffff' : '#777';
-                html += `<span style="color:${color}; font-size:11px; margin-left:10px;">${match.name}: ${match.similarity}%</span><br>`;
-            });
-        }
-
-        if (this.lastDetectionResults.leftHand.length === 0 && this.lastDetectionResults.rightHand.length === 0) {
-            html += '<span style="color:#888; font-size:11px;"><i>No hands detected</i></span><br>';
-        }
-
-        return html;
     }
 
     /**

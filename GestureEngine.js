@@ -10,13 +10,14 @@
  * - Per-hand parity (Left/Right) mapping.
  * 
  * Usage:
- * const engine = new GestureEngine(); // auto-enables saved-gesture detection if GestureDetector.js is loaded
+ * const engine = new GestureEngine(); // enables saved-gesture detection if GestureDetector is already loaded
+ * // Or: const engine = new GestureEngine({ gestureDetector: true }); // auto-loads addons/GestureDetector.js
  * await engine.init();
  * engine.onUpdate((state) => { ... });
  */
 
 class GestureEngine {
-    constructor(gestureJsonPath = undefined) {
+    constructor(gestureJsonPathOrOptions = undefined, maybeOptions = undefined) {
         this.handLandmarker = null;
         this.video = null;
         this.lastVideoTime = -1;
@@ -28,21 +29,59 @@ class GestureEngine {
         this.canvasCtx = null;
         this.isExternalVideo = false;
         this.enableVideoPreview = false;
+        this.showSmallVideoPreview = true;
         this.isDebug = false;
+        this.debugPanelEnabled = false;
+        this.debugLinesEnabled = false;
         this.debugPanel = null;
 
         // Optional gesture detector
-        // - Default behavior: if GestureDetector.js is loaded, auto-load 'gestures.json'
-        // - Override path: new GestureEngine('my_gestures.json')
-        // - Disable: new GestureEngine(null) or new GestureEngine(false)
-        const DetectorCtor = (typeof globalThis !== 'undefined') ? globalThis.GestureDetector : undefined;
-        const detectorAvailable = typeof DetectorCtor === 'function';
-        const gestureDetectionDisabled = (gestureJsonPath === null || gestureJsonPath === false);
+        // - Default behavior: if GestureDetector is already loaded, auto-enable saved gesture detection.
+        // - Optional: pass { gestureDetector: true } to auto-load addons/GestureDetector.js (no extra script tag needed).
+        // - Override JSON: new GestureEngine('path/to/gestures.json') or { gestureJsonPath: '...' }.
+        // - Disable: new GestureEngine(null) / new GestureEngine(false) / { gestureDetector: false }.
+        const options = (() => {
+            if (gestureJsonPathOrOptions && typeof gestureJsonPathOrOptions === 'object') return gestureJsonPathOrOptions;
+            if (maybeOptions && typeof maybeOptions === 'object') return maybeOptions;
+            return {};
+        })();
+
+        const gestureJsonPath =
+            (gestureJsonPathOrOptions && typeof gestureJsonPathOrOptions === 'object')
+                ? options.gestureJsonPath
+                : gestureJsonPathOrOptions;
+
+        const gestureDetectionDisabled =
+            gestureJsonPath === null ||
+            gestureJsonPath === false ||
+            options.gestureDetector === false;
+
         const gestureJsonPathResolved =
             (typeof gestureJsonPath === 'string' && gestureJsonPath.trim().length > 0)
                 ? gestureJsonPath.trim()
-                : 'gestures.json';
+                : (typeof options.gestureJsonPath === 'string' && options.gestureJsonPath.trim().length > 0)
+                    ? options.gestureJsonPath.trim()
+                    : 'addons/gestures.json';
 
+        const detectorScriptUrl =
+            (typeof options.gestureDetectorScript === 'string' && options.gestureDetectorScript.trim().length > 0)
+                ? options.gestureDetectorScript.trim()
+                : (options.gestureDetector === true ? 'addons/GestureDetector.js' : null);
+
+        const detectorDebugScriptUrl =
+            (typeof options.gestureDetectorDebugScript === 'string' && options.gestureDetectorDebugScript.trim().length > 0)
+                ? options.gestureDetectorDebugScript.trim()
+                : (options.gestureDetectorDebug === true ? 'addons/debug.js' : null);
+
+        this.detectorConfig = {
+            enabled: !gestureDetectionDisabled,
+            gestureJsonPath: gestureJsonPathResolved,
+            scriptUrl: detectorScriptUrl,
+            debugScriptUrl: detectorDebugScriptUrl
+        };
+
+        const DetectorCtor = (typeof globalThis !== 'undefined') ? globalThis.GestureDetector : undefined;
+        const detectorAvailable = typeof DetectorCtor === 'function';
         this.gestureDetector = (!gestureDetectionDisabled && detectorAvailable)
             ? new DetectorCtor(gestureJsonPathResolved)
             : null;
@@ -50,8 +89,8 @@ class GestureEngine {
         // Persistent Live State
         this.liveState = {
             hands: [
-                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, rotationThumbIndex: 0, position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null },
-                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, rotationThumbIndex: 0, position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null }
+                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, rotationThumbIndex: 0, palmSide: 'unknown', position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null },
+                { exists: false, isPinching: false, isThumbDown: false, thumbDownDist: 0, isDoublePinch: false, lastPinchTime: 0, pinchDistance: 1.0, rotation: 0, rotationThumbIndex: 0, palmSide: 'unknown', position: { x: 0, y: 0, z: 0 }, handedness: 'None', landmarks: null }
             ],
             global: {
                 bothIndexesTouching: false,
@@ -86,22 +125,34 @@ class GestureEngine {
 
     /**
      * Initializes the MediaPipe HandLandmarker and starts the internal webcam.
+     * @param {Object} options - Configuration options
+     * @param {HTMLElement} [options.videoElement=null] - Existing video element to use
+     * @param {HTMLElement} [options.canvasElement=null] - Existing canvas element to use
+     * @param {number} [options.width=null] - Video width
+     * @param {number} [options.height=null] - Video height
+     * @param {boolean} [options.enableVideoPreview=true] - Enable video preview overlay
+     * @param {boolean} [options.showSmallVideoPreview=true] - Show small video preview in corner
+     * @param {boolean} [options.debug=false] - Enable debug panel and lines
+     * @param {boolean} [options.debugLines=undefined] - Enable debug lines (overrides debug)
+     * @param {boolean} [options.debugPanel=undefined] - Enable debug panel (overrides debug)
      */
-    async init({ videoElement = null, canvasElement = null, width = null, height = null, enableVideoPreview = true, debug = false } = {}) {
+    async init({ videoElement = null, canvasElement = null, width = null, height = null, enableVideoPreview = true, showSmallVideoPreview = true, debug = false, debugLines = undefined, debugPanel = undefined } = {}) {
         try {
             // Store instance reference for debug UI buttons
             window.gestureEngineInstance = this;
             
             // Initialize gesture detector if configured
-            if (this.gestureDetector) {
-                await this.gestureDetector.init();
-            }
-            
-            this.isDebug = debug;
-            if (this.isDebug) this._initDebugUI();
+            await this._ensureGestureDetector();
+            if (this.gestureDetector) await this.gestureDetector.init();
+
+            this.debugPanelEnabled = (typeof debugPanel === 'boolean') ? debugPanel : !!debug;
+            this.debugLinesEnabled = (typeof debugLines === 'boolean') ? debugLines : !!debug;
+            this.isDebug = this.debugPanelEnabled || this.debugLinesEnabled;
+            if (this.debugPanelEnabled) this._initDebugUI();
             if (width) this.config.width = width;
             if (height) this.config.height = height;
             this.enableVideoPreview = enableVideoPreview;
+            this.showSmallVideoPreview = showSmallVideoPreview;
 
             this.videoElement = videoElement || document.querySelector('.input_video') || null;
             this.canvasElement = canvasElement || document.querySelector('.output_canvas') || null;
@@ -113,10 +164,11 @@ class GestureEngine {
                 this.videoElement = document.createElement('video');
                 this.videoElement.className = 'input_video';
                 this.videoElement.style.position = 'absolute';
-                this.videoElement.style.top = '5px';
-                this.videoElement.style.left = '5px';
-                this.videoElement.style.width = '320px';
-                this.videoElement.style.height = '240px';
+                // this.videoElement.style.zIndex = '1';
+                this.videoElement.style.bottom = '5px';
+                this.videoElement.style.right = '5px';
+                this.videoElement.style.width = '20vw';
+                // this.videoElement.style.height = '240px';
                 // this.videoElement.style.zIndex = '1000';
                 this.videoElement.style.border = `2px solid ${this.debugColors.cyan}`;
                 this.videoElement.style.display = 'none';
@@ -135,7 +187,7 @@ class GestureEngine {
                 this.canvasElement.style.width = '100vw';
                 this.canvasElement.style.height = '100vh';
                 this.canvasElement.style.pointerEvents = 'none';
-                // this.canvasElement.style.zIndex = '999';
+                this.canvasElement.style.zIndex = '-1';
                 this.canvasElement.style.transform = 'scale(-1, 1)';
 
                 document.body.appendChild(this.canvasElement);
@@ -143,7 +195,7 @@ class GestureEngine {
             }
 
             this.canvasElement = canvasElement || document.querySelector('.output_canvas') || null;
-            if (this.enableVideoPreview && this.videoElement) {
+            if (this.enableVideoPreview && this.videoElement && this.showSmallVideoPreview) {
                 this.videoElement.style.display = 'block';
                 this.videoElement.style.visibility = 'visible';
             }
@@ -195,6 +247,62 @@ class GestureEngine {
         }
     }
 
+    async _loadScriptOnce(src) {
+        if (!src || typeof document === 'undefined') return;
+
+        const api = (typeof globalThis !== 'undefined') ? globalThis : window;
+        api.__GestureEngineScriptPromises = api.__GestureEngineScriptPromises || {};
+
+        if (api.__GestureEngineScriptPromises[src]) {
+            await api.__GestureEngineScriptPromises[src];
+            return;
+        }
+
+        api.__GestureEngineScriptPromises[src] = new Promise((resolve, reject) => {
+            try {
+                const script = document.createElement('script');
+                script.src = src;
+                script.async = true;
+                script.defer = true;
+                script.crossOrigin = 'anonymous';
+                script.dataset.gestureengine = '1';
+                script.dataset.gestureengineSrc = src;
+                script.onload = () => resolve(true);
+                script.onerror = (e) => reject(e);
+                document.head.appendChild(script);
+            } catch (e) {
+                reject(e);
+            }
+        });
+
+        await api.__GestureEngineScriptPromises[src];
+    }
+
+    async _ensureGestureDetector() {
+        if (!this.detectorConfig || !this.detectorConfig.enabled) return;
+
+        const api = (typeof globalThis !== 'undefined') ? globalThis : window;
+
+        if (!this.gestureDetector) {
+            if (typeof api.GestureDetector !== 'function' && this.detectorConfig.scriptUrl) {
+                await this._loadScriptOnce(this.detectorConfig.scriptUrl);
+            }
+
+            if (typeof api.GestureDetector === 'function') {
+                this.gestureDetector = new api.GestureDetector(this.detectorConfig.gestureJsonPath);
+            }
+        }
+
+        if (this.detectorConfig.debugScriptUrl) {
+            await this._loadScriptOnce(this.detectorConfig.debugScriptUrl);
+            try {
+                if (api.GestureDetectorDebug && typeof api.GestureDetectorDebug.install === 'function') {
+                    api.GestureDetectorDebug.install(api.GestureDetector);
+                }
+            } catch (e) {}
+        }
+    }
+
     async _initVideo() {
         // 1. Assign the target video element
         this.video = this.videoElement || document.createElement('video');
@@ -202,7 +310,6 @@ class GestureEngine {
         this.video.setAttribute('playsinline', '');
         this.video.muted = true;
 
-        // 2. THE FIX: If the video doesn't have a stream yet, ask for the webcam!
         if (!this.video.srcObject && !this.video.src) {
             try {
                 const constraints = {
@@ -216,7 +323,6 @@ class GestureEngine {
             }
         }
 
-        // 3. Wait for the video to load metadata, size the canvas, and resolve
         return new Promise((resolve) => {
             const onReady = () => {
                 this.video.play().catch(err => console.warn('GestureEngine: Play error', err));
@@ -253,7 +359,7 @@ class GestureEngine {
     }
 
     _updateDebugUI() {
-        if (!this.isDebug || !this.debugPanel) return;
+        if (!this.debugPanelEnabled || !this.debugPanel) return;
         
         let html = '<h3 style="margin:0 0 10px 0; color:white;">Engine Debug</h3>';
         html += `<div style="color:#aaa; font-size:12px; margin-bottom:8px;">`;
@@ -265,10 +371,11 @@ class GestureEngine {
         this.liveState.hands.forEach((hand, index) => {
             html += `<div style="margin-bottom:10px; padding:8px; border:1px solid rgba(255,255,255,0.15); border-radius:6px;">`;
             html += `<b>Hand ${index}</b> `;
-            html += `<span style="color:#888;">(${hand.handedness}${typeof hand.isPhysicalLeft === 'boolean' ? `, physicalLeft=${hand.isPhysicalLeft}` : ''})</span><br>`;
+            html += `<span style="color:#888;">(${hand.handedness}${typeof hand.isPhysicalLeft === 'boolean' ? `, physicalLeft=${hand.isPhysicalLeft}` : ''}${hand.palmSide ? `, side=${hand.palmSide}` : ''})</span><br>`;
 
             if (hand.exists) {
                 html += `position: <span style="color:${this.debugColors.magenta};">${hand.position.x.toFixed(0)}, ${hand.position.y.toFixed(0)}</span> | z: <span style="color:${this.debugColors.magenta};">${(hand.position.z ?? 0).toFixed(3)}</span><br>`;
+                html += `palmSide: <span style="color:${hand.palmSide === 'front' ? this.debugColors.cyan : (hand.palmSide === 'back' ? this.debugColors.orange : '#888')}">${hand.palmSide || 'unknown'}</span><br>`;
                 html += `rotation(wrist->middleMCP): <span style="color:${this.debugColors.magenta};">${hand.rotation.toFixed(1)} deg</span> | `;
                 html += `rotation(thumbTip->indexTip): <span style="color:${this.debugColors.magenta};">${(hand.rotationThumbIndex ?? 0).toFixed(1)} deg</span><br>`;
 
@@ -339,10 +446,15 @@ class GestureEngine {
             }
         }
         
-        // Add gesture detector debug info if available
-        if (this.gestureDetector) {
+        // Add gesture detector debug info if available (optional extension in addons/debug.js)
+        if (this.gestureDetector && typeof this.gestureDetector.getDebugHtml === 'function') {
             html += `<div style="background:rgba(50,0,50,0.25); padding:10px; margin-top:10px; border-radius:4px; border:1px solid ${this.debugColors.magenta};">`;
             html += this.gestureDetector.getDebugHtml();
+            html += `</div>`;
+        } else if (this.gestureDetector) {
+            html += `<div style="background:rgba(50,0,50,0.25); padding:10px; margin-top:10px; border-radius:4px; border:1px solid ${this.debugColors.magenta}; color:#aaa;">`;
+            html += `<b style="color:${this.debugColors.magenta};">GestureDetector</b><br>`;
+            html += `<i>Debug UI not installed.</i> Include <span style="color:${this.debugColors.magenta};">addons/debug.js</span> to add getDebugHtml().`;
             html += `</div>`;
         }
         
@@ -390,6 +502,61 @@ class GestureEngine {
         if (handIndex === 0) return this.gestureDetector.lastDetectionResults.leftHand;
         if (handIndex === 1) return this.gestureDetector.lastDetectionResults.rightHand;
         return [];
+    }
+
+    /**
+     * Get palm side ("front"|"back"|"unknown") for a hand.
+     * @param {number} handIndex - Index of the hand (0 or 1).
+     */
+    getHandSide(handIndex) {
+        const hand = this.liveState?.hands?.[handIndex];
+        return hand?.palmSide || 'unknown';
+    }
+
+    /**
+     * Get palm sides for both hands.
+     * @returns {string[]} Array like ["front"|"back"|"unknown", ...]
+     */
+    getHandSides() {
+        return [this.getHandSide(0), this.getHandSide(1)];
+    }
+
+    /**
+     * Alias: get palm side ("front"|"back"|"unknown") for a hand.
+     * @param {number} handIndex - Index of the hand (0 or 1).
+     */
+    getPalmSide(handIndex) {
+        return this.getHandSide(handIndex);
+    }
+
+    /**
+     * Alias: get palm sides for both hands.
+     * @returns {string[]} Array like ["front"|"back"|"unknown", ...]
+     */
+    getPalmSides() {
+        return this.getHandSides();
+    }
+
+    _getPalmSide(handedness, landmarks) {
+        if (!landmarks || landmarks.length < 18) return 'unknown';
+
+        // MediaPipe doesn't provide a palm/back-of-hand flag directly.
+        // Heuristic requested: compare thumb vs pinky horizontal ordering.
+        // Using MCP points makes it less sensitive to pinching/curling.
+        const thumbMCP = landmarks[2];
+        const pinkyMCP = landmarks[17];
+        if (!thumbMCP || !pinkyMCP) return 'unknown';
+
+        // Landmarks passed into this function are already mirrored in _processResults (x = 1 - x),
+        // so comparisons here match the on-screen (DOM) left/right that the user sees.
+        const thumbRightOfPinky = (thumbMCP.x > pinkyMCP.x);
+        const isLeft = handedness === 'Left';
+
+        // Rule:
+        // - Left hand: thumb to the right => front
+        // - Right hand: thumb to the right => back
+        const palmFront = isLeft ? thumbRightOfPinky : !thumbRightOfPinky;
+        return palmFront ? 'front' : 'back';
     }
 
     _loop() {
@@ -450,10 +617,18 @@ class GestureEngine {
                 // Position (Midpoint of Thumb Tip and Index Tip for accurate interaction)
                 const thumbTip = landmarks[4];
                 const indexTip = landmarks[8];
+
+                // Z reference: average of Wrist (0), Index MCP (5), Pinky MCP (17)
+                // This is more stable than tip-based Z and better represents hand depth.
+                const wristLm = landmarks[0];
+                const indexMCPLm = landmarks[5];
+                const pinkyMCPLm = landmarks[17];
+                const zVals = [wristLm?.z, indexMCPLm?.z, pinkyMCPLm?.z].filter(v => Number.isFinite(v));
+                const zAvg = zVals.length > 0 ? (zVals.reduce((a, b) => a + b, 0) / zVals.length) : 0;
                 state.position = {
                     x: ((thumbTip.x + indexTip.x) / 2) * window.innerWidth,
                     y: ((thumbTip.y + indexTip.y) / 2) * window.innerHeight,
-                    z: (thumbTip.z + indexTip.z) / 2
+                    z: zAvg
                 };
 
                 // Pinch detection (Thumb 4 -> Index 8) - normalized by hand size
@@ -496,6 +671,9 @@ class GestureEngine {
                 let angle2 = Math.atan2(dy2, dx2) * (180 / Math.PI);
                 angle2 = (angle2 + 90 + 360) % 360; // Upward vector = 0deg (was 270deg)
                 state.rotationThumbIndex = angle2;
+
+                // Front/back (palm vs back of hand) heuristic
+                state.palmSide = this._getPalmSide(state.handedness, landmarks);
             });
 
             // Global Combinatorial Logic (Dual Hand)
@@ -550,19 +728,19 @@ class GestureEngine {
                 this.liveState.global.bothIndexesTouching = normalizedIndexDistance < this.config.touchThreshold;
             } else {
                 this.liveState.global.bothIndexesTouching = false;
+                this.liveState.global.indexTouchDistance = 1.0;
             }
-
-            // Update gesture detector after state is built
-            if (this.gestureDetector) {
-                this.gestureDetector.updateDetectionForState(this.liveState);
-            }
-
-            this._updateDebugUI(); 
-
-            if (this.onUpdateCallback) {
-                this.onUpdateCallback(this.liveState);
-            }
+        } else {
+            this.liveState.global.bothIndexesTouching = false;
+            this.liveState.global.indexTouchDistance = 1.0;
         }
+
+        // Update gesture detector after state is built (also clears when hands disappear)
+        if (this.gestureDetector) {
+            this.gestureDetector.updateDetectionForState(this.liveState);
+        }
+
+        if (this.debugPanelEnabled) this._updateDebugUI();
 
         if (this.onUpdateCallback) {
             this.onUpdateCallback(this.liveState);
@@ -572,6 +750,7 @@ class GestureEngine {
     _renderOverlay(results) {
         if (!this.canvasCtx || !this.canvasElement || !this.video) return;
         const ctx = this.canvasCtx;
+        if (!this.debugLinesEnabled && !this.enableVideoPreview) return;
 
         // Match canvas dimensions to video source
         this.canvasElement.width = this.video.videoWidth || this.config.width;
@@ -591,7 +770,7 @@ class GestureEngine {
         ctx.fillRect(0, 0, w, h);
 
         // Draw hand landmarks from liveState (which has processed/mirrored landmarks)
-        if (this.isDebug && this.liveState && this.liveState.hands) {
+        if (this.debugLinesEnabled && this.liveState && this.liveState.hands) {
             this.liveState.hands.forEach((hand, index) => {
                 if (!hand.exists || !hand.landmarks || hand.landmarks.length === 0) return;
                 

@@ -1,0 +1,13 @@
+# Ignore everything
+# /*
+examples
+
+
+# Except these files
+# !GestureEngine.js
+# !capabilities.json
+# !GestureDetector.js
+# !gestures.json
+# !demo.html
+# !emoji_mappings.json
+# !debug.js
